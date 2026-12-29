@@ -4,6 +4,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_notepad/encoding_detector.dart';
 import 'package:flutter_notepad/json_formatter.dart';
+import 'package:flutter_notepad/liquid_glass.dart';
 import 'package:flutter_notepad/log_highlighter.dart';
 import 'package:flutter_notepad/markdown_preview.dart';
 import 'package:flutter_notepad/notepad_app.dart';
@@ -144,6 +145,74 @@ void main() {
       expect(settings.editorFontSize, 15.0);
       expect(settings.syncMarkdownScroll, isTrue);
       expect(settings.useSystemTheme, isFalse);
+      expect(settings.liquidGlassEnabled, isFalse);
+      expect(settings.recentFiles, isEmpty);
+    });
+
+    test('serializes liquid glass and recent files', () {
+      final settings = AppSettings.fromJson({
+        'liquidGlassEnabled': true,
+        'recentFiles': ['/tmp/a.txt', '/tmp/b.txt'],
+      });
+      expect(settings.liquidGlassEnabled, isTrue);
+      expect(settings.recentFiles, ['/tmp/a.txt', '/tmp/b.txt']);
+      final json = settings.toJson();
+      expect(json['liquidGlassEnabled'], isTrue);
+      expect(json['recentFiles'], ['/tmp/a.txt', '/tmp/b.txt']);
+    });
+
+    test('recent files dedupe, limit and clear', () {
+      final service = SettingsService();
+      service.clearRecentFiles();
+      for (int i = 0; i < 12; i++) {
+        service.addRecentFile('/tmp/file$i.txt');
+      }
+      expect(service.settings.recentFiles.length, 10);
+      expect(service.settings.recentFiles.first, '/tmp/file11.txt');
+      service.addRecentFile('/tmp/file5.txt');
+      expect(service.settings.recentFiles.first, '/tmp/file5.txt');
+      expect(
+        service.settings.recentFiles.where((p) => p == '/tmp/file5.txt').length,
+        1,
+      );
+      service.removeRecentFile('/tmp/file5.txt');
+      expect(service.settings.recentFiles.contains('/tmp/file5.txt'), isFalse);
+      service.clearRecentFiles();
+      expect(service.settings.recentFiles, isEmpty);
+    });
+  });
+
+  group('LiquidGlass', () {
+    testWidgets('only uses BackdropFilter when enabled', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: GlassPanel(
+              enabled: false,
+              color: Colors.black,
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+              child: Text('panel'),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.text('panel'), findsOneWidget);
+
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: GlassPanel(
+              enabled: true,
+              color: Colors.black,
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+              child: Text('panel'),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsOneWidget);
+      expect(find.text('panel'), findsOneWidget);
     });
   });
 

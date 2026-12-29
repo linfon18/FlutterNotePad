@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
 import 'app_info.dart';
+import 'app_motion.dart';
 import 'settings_service.dart';
 
 class SettingsDialog extends StatefulWidget {
@@ -157,6 +158,16 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       (value) => _settingsService.setControlOpacity(value),
                       accentColor,
                       onSurfaceColor,
+                    ),
+                    const SizedBox(height: 12),
+                    _buildSwitchTile(
+                      '液态玻璃效果（实验性）',
+                      settings.liquidGlassEnabled,
+                      (value) =>
+                          _settingsService.setLiquidGlassEnabled(value),
+                      accentColor,
+                      onSurfaceColor,
+                      subtitle: '半透明磨砂玻璃与高光边框，默认关闭；低性能设备建议保持关闭',
                     ),
                     const SizedBox(height: 32),
                     _buildAboutSection(accentColor, onSurfaceColor, isDark),
@@ -635,24 +646,52 @@ class _SettingsDialogState extends State<SettingsDialog> {
     bool value,
     ValueChanged<bool> onChanged,
     Color accentColor,
-    Color onSurfaceColor,
-  ) {
-    return Container(
+    Color onSurfaceColor, {
+    String? subtitle,
+  }) {
+    return AnimatedContainer(
+      duration: AppMotion.normal,
+      curve: AppMotion.easeOut,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: onSurfaceColor.withOpacity(0.05),
+        color: value
+            ? accentColor.withValues(alpha: 0.1)
+            : onSurfaceColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: value
+              ? accentColor.withValues(alpha: 0.35)
+              : Colors.transparent,
+        ),
       ),
       child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 14,
-              color: onSurfaceColor,
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: onSurfaceColor,
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 1.35,
+                      color: onSurfaceColor.withValues(alpha: 0.55),
+                    ),
+                  ),
+                ],
+              ],
             ),
           ),
+          const SizedBox(width: 12),
           Switch(
             value: value,
             onChanged: onChanged,
@@ -661,7 +700,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               if (states.contains(WidgetState.selected)) {
                 return accentColor;
               }
-              return onSurfaceColor.withOpacity(0.5);
+              return onSurfaceColor.withValues(alpha: 0.5);
             }),
           ),
         ],

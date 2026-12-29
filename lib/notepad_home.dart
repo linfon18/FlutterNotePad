@@ -8,9 +8,11 @@ import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
 import 'app_info.dart';
+import 'app_motion.dart';
 import 'csharp_highlighter.dart';
 import 'encoding_detector.dart';
 import 'json_formatter.dart';
+import 'liquid_glass.dart';
 import 'log_highlighter.dart';
 import 'markdown_preview.dart';
 import 'search_dialog.dart';
@@ -45,6 +47,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       ValueNotifier<EditorStats>(EditorStats.empty);
   final ValueNotifier<CursorInfo> _cursorInfo =
       ValueNotifier<CursorInfo>(const CursorInfo(line: 1, column: 1));
+
+  late final Map<ShortcutActivator, VoidCallback> _shortcutBindings;
+  int _loadGeneration = 0;
 
   String _currentFile = '';
   bool _isModified = false;
@@ -114,6 +119,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     _editorScrollController.addListener(_onEditorScroll);
     _previewScrollController.addListener(_onPreviewScroll);
     _settingsService.addListener(_onSettingsChanged);
+    _shortcutBindings = _buildShortcuts();
     _focusEditorIfVisible();
   }
 
@@ -318,6 +324,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   Future<void> _newFile() async {
     if (!await _confirmReplaceCurrent()) return;
     if (!mounted) return;
+    _loadGeneration++;
     setState(() {
       _setDocumentText('');
       _currentFile = '';
@@ -370,27 +377,29 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   }
 
   Future<void> _loadFile(XFile file) async {
+    final generation = ++_loadGeneration;
+    bool isCurrent() => mounted && generation == _loadGeneration;
     try {
       List<int> bytes;
       if (!kIsWeb) {
         final fileObj = File(file.path);
         final fileSize = await fileObj.length();
+        if (!isCurrent()) return;
         const maxSize = 10 * 1024 * 1024;
         if (fileSize > maxSize) {
-          if (!mounted) return;
           final shouldOpen = await _showLargeFileDialog(fileSize);
-          if (shouldOpen != true) return;
+          if (!isCurrent() || shouldOpen != true) return;
         }
-        if (!mounted) return;
         setState(() => _isLoading = true);
         bytes = await fileObj.readAsBytes();
       } else {
+        if (!isCurrent()) return;
         setState(() => _isLoading = true);
         bytes = await file.readAsBytes();
       }
+      if (!isCurrent()) return;
 
       if (EncodingDetector.isBinary(bytes)) {
-        if (!mounted) return;
         setState(() => _isLoading = false);
         _showErrorDialog('无法打开文件', '检测到二进制文件，FlutterNotePad 仅支持文本文件。');
         return;
@@ -404,8 +413,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       }
       // 尽早释放原始字节缓冲区
       bytes = const [];
+      if (!isCurrent()) return;
 
-      if (!mounted) return;
       final displayPath = file.path.isNotEmpty ? file.path : file.name;
       setState(() {
         _isLoading = false;
@@ -415,14 +424,157 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         _isModified = false;
         _updateFileTypeState(resetView: true);
       });
+      if (!kIsWeb && file.path.isNotEmpty) {
+        _settingsService.addRecentFile(displayPath);
+      }
       _focusEditorIfVisible();
     } catch (e) {
       debugPrint('读取文件失败: $e');
-      if (mounted) {
+      if (isCurrent()) {
         setState(() => _isLoading = false);
         _showErrorDialog('无法读取文件', '文件可能不是文本格式或无法访问。\n错误: $e');
       }
     }
+  }
+
+  Future<void> _openRecentFile(String path) async {
+    if (path.isEmpty || _isLoading) return;
+    if (!kIsWeb && !(await File(path).exists())) {
+      _settingsService.removeRecentFile(path);
+      if (mounted) _showErrorDialog('无法打开最近文件', '文件不存在或已被移动：\n$path');
+      return;
+    }
+    if (!await _confirmReplaceCurrent()) return;
+    if (!mounted) return;
+    await _loadFile(XFile(path));
+  }
+
+  Future<void> _showRecentFilesDialog() async {
+    final settings = _settingsService.settings;
+    final isDark = settings.effectiveDarkMode;
+    final accentColor = settings.enableCustomColor
+        ? settings.accentColor
+        : const Color(0xFFD0BCFF);
+    final onSurfaceColor =
+        isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20);
+
+    await showSmoothDialog<void>(
+      context: context,
+      builder: (dialogContext) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            final files = _settingsService.settings.recentFiles;
+            return AlertDialog(
+              backgroundColor:
+                  isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFEF7FF),
+              title: Row(
+                children: [
+                  Icon(Icons.history, color: accentColor),
+                  const SizedBox(width: 8),
+                  Text(
+                    '最近打开',
+                    style: TextStyle(color: onSurfaceColor),
+                  ),
+                ],
+              ),
+              content: SizedBox(
+                width: 480,
+                child: files.isEmpty
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Text(
+                          '暂无最近打开的文件',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: onSurfaceColor.withValues(alpha: 0.6),
+                          ),
+                        ),
+                      )
+                    : ConstrainedBox(
+                        constraints: const BoxConstraints(maxHeight: 340),
+                        child: ListView.separated(
+                          shrinkWrap: true,
+                          itemCount: files.length,
+                          separatorBuilder: (_, __) => Divider(
+                            height: 1,
+                            color: onSurfaceColor.withValues(alpha: 0.08),
+                          ),
+                          itemBuilder: (context, index) {
+                            final path = files[index];
+                            final name = _baseName(path);
+                            return ListTile(
+                              dense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                              ),
+                              leading: Icon(
+                                Icons.description_outlined,
+                                size: 20,
+                                color: accentColor,
+                              ),
+                              title: Text(
+                                name,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: onSurfaceColor,
+                                ),
+                              ),
+                              subtitle: Text(
+                                path,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: onSurfaceColor.withValues(alpha: 0.5),
+                                ),
+                              ),
+                              trailing: IconButton(
+                                icon: Icon(
+                                  Icons.close,
+                                  size: 16,
+                                  color: onSurfaceColor.withValues(alpha: 0.5),
+                                ),
+                                tooltip: '从列表移除',
+                                onPressed: () {
+                                  _settingsService.removeRecentFile(path);
+                                  setDialogState(() {});
+                                },
+                              ),
+                              onTap: () {
+                                Navigator.pop(dialogContext);
+                                _openRecentFile(path);
+                              },
+                            );
+                          },
+                        ),
+                      ),
+              ),
+              actions: [
+                if (files.isNotEmpty)
+                  TextButton(
+                    onPressed: () {
+                      _settingsService.clearRecentFiles();
+                      setDialogState(() {});
+                    },
+                    child: Text(
+                      '清空记录',
+                      style: TextStyle(
+                        color: onSurfaceColor.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ),
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text('关闭', style: TextStyle(color: accentColor)),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
   }
 
   void _updateFileTypeState({required bool resetView}) {
@@ -453,7 +605,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         : const Color(0xFFD0BCFF);
     final sizeInMB = (fileSize / (1024 * 1024)).toStringAsFixed(2);
 
-    return showDialog<bool>(
+    return showSmoothDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -501,6 +653,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   Future<void> _reloadFile() async {
     if (_currentFile.isEmpty || kIsWeb) return;
+    final generation = ++_loadGeneration;
     if (_isModified) {
       final result = await _showSaveDialog();
       if (result == null) return;
@@ -509,21 +662,25 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         if (!ok) return;
       }
     }
+    if (!mounted || generation != _loadGeneration) return;
     try {
       final file = File(_currentFile);
       if (!await file.exists()) {
-        if (mounted) _showErrorDialog('重新加载失败', '文件不存在');
+        if (mounted && generation == _loadGeneration) {
+          _showErrorDialog('重新加载失败', '文件不存在');
+        }
         return;
       }
       final bytes = await file.readAsBytes();
+      if (!mounted || generation != _loadGeneration) return;
       if (EncodingDetector.isBinary(bytes)) {
-        if (mounted) _showErrorDialog('重新加载失败', '检测到二进制文件');
+        _showErrorDialog('重新加载失败', '检测到二进制文件');
         return;
       }
       final decoded = bytes.length > 512 * 1024
           ? await compute(_decodeBytesAuto, bytes)
           : EncodingDetector.decodeWithInfo(bytes);
-      if (!mounted) return;
+      if (!mounted || generation != _loadGeneration) return;
       setState(() {
         _fileEncoding = decoded.encoding;
         _setDocumentText(decoded.text);
@@ -532,7 +689,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       });
       _showSnack('已重新加载');
     } catch (e) {
-      if (mounted) _showErrorDialog('重新加载失败', '$e');
+      if (mounted && generation == _loadGeneration) {
+        _showErrorDialog('重新加载失败', '$e');
+      }
     }
   }
 
@@ -562,6 +721,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       await file.writeAsBytes(bytes, flush: true);
       if (!mounted) return true;
       setState(() => _isModified = false);
+      if (!kIsWeb) _settingsService.addRecentFile(_currentFile);
       _showSnack('已保存');
       return true;
     } catch (e) {
@@ -588,6 +748,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         _isModified = false;
         _updateFileTypeState(resetView: true);
       });
+      if (!kIsWeb) _settingsService.addRecentFile(location.path);
       _showSnack('已保存');
       return true;
     } catch (e) {
@@ -608,7 +769,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? settings.accentColor
         : const Color(0xFFD0BCFF);
 
-    return showDialog<bool>(
+    return showSmoothDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -891,7 +1052,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? settings.accentColor
         : const Color(0xFFD0BCFF);
 
-    await showDialog(
+    await showSmoothDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -939,7 +1100,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? settings.accentColor
         : const Color(0xFFD0BCFF);
 
-    final result = await showDialog<String>(
+    final result = await showSmoothDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -1001,7 +1162,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? settings.accentColor
         : const Color(0xFFD0BCFF);
 
-    await showDialog(
+    await showSmoothDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -1263,6 +1424,89 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     _settingsService.setThemeOption(useSystemTheme: false, isDarkMode: !isDark);
   }
 
+  void _toggleLiquidGlass() {
+    final target = !_settingsService.settings.liquidGlassEnabled;
+    _settingsService.setLiquidGlassEnabled(target);
+    _showSnack(target ? '液态玻璃效果已开启' : '液态玻璃效果已关闭');
+  }
+
+  Future<void> _showDocumentStats() async {
+    final text = _controller.text;
+    final stats = EditorStats.fromText(text);
+    final trimmed = text.trim();
+    final paragraphs =
+        trimmed.isEmpty ? 0 : trimmed.split(RegExp(r'\n\s*\n')).length;
+    final readMinutes =
+        stats.words == 0 ? 0 : (stats.words / 300).ceil();
+    final settings = _settingsService.settings;
+    final isDark = settings.effectiveDarkMode;
+    final accentColor = settings.enableCustomColor
+        ? settings.accentColor
+        : const Color(0xFFD0BCFF);
+    final onSurfaceColor =
+        isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20);
+    final rows = <MapEntry<String, String>>[
+      MapEntry('行数', '${stats.lines}'),
+      MapEntry('字符数', '${stats.characters}'),
+      MapEntry('单词数', '${stats.words}'),
+      MapEntry('段落数', '$paragraphs'),
+      MapEntry('预计阅读', readMinutes == 0 ? '不到 1 分钟' : '约 $readMinutes 分钟'),
+    ];
+
+    await showSmoothDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor:
+            isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFEF7FF),
+        title: Row(
+          children: [
+            Icon(Icons.query_stats, color: accentColor),
+            const SizedBox(width: 8),
+            Text('文档统计', style: TextStyle(color: onSurfaceColor)),
+          ],
+        ),
+        content: SizedBox(
+          width: 320,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final row in rows)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        row.key,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: onSurfaceColor.withValues(alpha: 0.7),
+                        ),
+                      ),
+                      Text(
+                        row.value,
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: accentColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: Text('关闭', style: TextStyle(color: accentColor)),
+          ),
+        ],
+      ),
+    );
+  }
+
   Map<ShortcutActivator, VoidCallback> _buildShortcuts() {
     final bindings = <ShortcutActivator, VoidCallback>{};
 
@@ -1301,6 +1545,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     bind(LogicalKeyboardKey.keyV, _toggleMarkdownPreview, shift: true);
     bind(LogicalKeyboardKey.keyM, _toggleSplitView, shift: true);
     bind(LogicalKeyboardKey.keyD, _toggleTheme, shift: true);
+    bind(LogicalKeyboardKey.keyL, _toggleLiquidGlass, shift: true);
 
     bindings[const SingleActivator(LogicalKeyboardKey.f5)] = _reloadFile;
     bindings[const SingleActivator(LogicalKeyboardKey.f11)] =
@@ -1310,7 +1555,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   }
 
   void _showSettings() {
-    showDialog(
+    showSmoothDialog(
       context: context,
       builder: (context) => const SettingsDialog(),
     );
@@ -1323,7 +1568,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? settings.accentColor
         : const Color(0xFFD0BCFF);
 
-    showDialog(
+    showSmoothDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -1351,7 +1596,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   }
 
   void _showSearch({bool replace = false}) {
-    showDialog(
+    showSmoothDialog(
       context: context,
       builder: (context) => SearchDialog(
         textController: _controller,
@@ -1380,7 +1625,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? settings.accentColor
         : const Color(0xFFD0BCFF);
 
-    final result = await showDialog<int>(
+    final result = await showSmoothDialog<int>(
       context: context,
       builder: (dialogContext) {
         String? errorText;
@@ -1497,7 +1742,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   void _showAboutDialog(Color accentColor, Color onSurfaceColor) {
     final isDark = _settingsService.settings.effectiveDarkMode;
-    showDialog(
+    showSmoothDialog(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -1609,7 +1854,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final isDark = settings.effectiveDarkMode;
 
     return CallbackShortcuts(
-      bindings: _buildShortcuts(),
+      bindings: _shortcutBindings,
       child: Focus(
         autofocus: true,
         child: Scaffold(
@@ -1666,21 +1911,29 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final title = _currentFile.isEmpty
         ? kAppName
         : _baseName(_currentFile);
+    final settings = _settingsService.settings;
+    final glass = settings.liquidGlassEnabled;
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+    return GlassPanel(
+      enabled: glass,
       height: 40,
-      decoration: BoxDecoration(
-        color: surfaceColor.withValues(
-          alpha: _settingsService.settings.controlOpacity,
-        ),
-        border: Border(
-          bottom: BorderSide(
-            color: const Color(0xFF49454F).withValues(alpha: 0.5),
-          ),
+      color: surfaceColor,
+      normalOpacity: settings.controlOpacity,
+      borderRadius: BorderRadius.zero,
+      border: Border(
+        bottom: BorderSide(
+          color: const Color(0xFF49454F).withValues(alpha: 0.5),
         ),
       ),
+      glassBorder: Border(
+        bottom: BorderSide(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.16)
+              : Colors.black.withValues(alpha: 0.08),
+        ),
+      ),
+      boxShadow: const [],
+      isDark: isDark,
       child: Row(
         children: [
           Expanded(
@@ -1776,55 +2029,58 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFEF7FF);
     final onSurfaceColor =
         isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20);
-    final controlOpacity = _settingsService.settings.controlOpacity;
+    final settings = _settingsService.settings;
+    final controlOpacity = settings.controlOpacity;
+    final glass = settings.liquidGlassEnabled;
 
     return Row(
       children: [
         _buildSidebar(accentColor, onSurfaceColor, surfaceColor),
         Expanded(
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
+          child: GlassPanel(
+            enabled: glass,
             margin: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: surfaceColor.withValues(alpha: controlOpacity),
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(
-                color: const Color(0xFF49454F).withValues(alpha: 0.3),
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.3),
-                  blurRadius: 20,
-                  offset: const Offset(0, 4),
-                ),
-              ],
+            color: surfaceColor,
+            normalOpacity: controlOpacity,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: const Color(0xFF49454F).withValues(alpha: 0.3),
             ),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: Column(
-                children: [
-                  _buildToolbar(accentColor, onSurfaceColor, surfaceColor),
-                  AnimatedSize(
-                    duration: const Duration(milliseconds: 180),
-                    curve: Curves.easeOutCubic,
-                    child: _isLoading
-                        ? LinearProgressIndicator(
-                            minHeight: 2,
-                            color: accentColor,
-                          )
-                        : const SizedBox(width: double.infinity, height: 0),
-                  ),
-                  Expanded(
-                    child: _buildContentArea(
-                      accentColor,
-                      onSurfaceColor,
-                      surfaceColor,
-                    ),
-                  ),
-                  _buildStatusBar(onSurfaceColor, surfaceColor),
-                ],
+            glassBorder: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.22)
+                  : Colors.black.withValues(alpha: 0.08),
+            ),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: glass ? 0.22 : 0.3),
+                blurRadius: glass ? 26 : 20,
+                offset: Offset(0, glass ? 10 : 4),
               ),
+            ],
+            isDark: isDark,
+            child: Column(
+              children: [
+                _buildToolbar(accentColor, onSurfaceColor, surfaceColor),
+                AnimatedSize(
+                  duration: AppMotion.normal,
+                  curve: AppMotion.easeOut,
+                  child: _isLoading
+                      ? LinearProgressIndicator(
+                          minHeight: 2,
+                          color: accentColor,
+                        )
+                      : const SizedBox(width: double.infinity, height: 0),
+                ),
+                Expanded(
+                  child: _buildContentArea(
+                    accentColor,
+                    onSurfaceColor,
+                    surfaceColor,
+                  ),
+                ),
+                _buildStatusBar(onSurfaceColor, surfaceColor),
+              ],
             ),
           ),
         ),
@@ -1837,20 +2093,34 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     Color onSurfaceColor,
     Color surfaceColor,
   ) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+    final settings = _settingsService.settings;
+    final isDark = settings.effectiveDarkMode;
+    final glass = settings.liquidGlassEnabled;
+    return GlassPanel(
+      enabled: glass,
       width: 60,
       margin: const EdgeInsets.only(left: 16, top: 16, bottom: 16),
-      decoration: BoxDecoration(
-        color: surfaceColor.withValues(
-          alpha: _settingsService.settings.controlOpacity,
-        ),
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: const Color(0xFF49454F).withValues(alpha: 0.3),
-        ),
+      color: surfaceColor,
+      normalOpacity: settings.controlOpacity,
+      borderRadius: BorderRadius.circular(12),
+      border: Border.all(
+        color: const Color(0xFF49454F).withValues(alpha: 0.3),
       ),
+      glassBorder: Border.all(
+        color: isDark
+            ? Colors.white.withValues(alpha: 0.22)
+            : Colors.black.withValues(alpha: 0.08),
+      ),
+      boxShadow: glass
+          ? [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.18),
+                blurRadius: 20,
+                offset: const Offset(0, 8),
+              ),
+            ]
+          : null,
+      isDark: isDark,
       child: Column(
         children: [
           const SizedBox(height: 8),
@@ -2101,16 +2371,23 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     Color onSurfaceColor,
     Color surfaceColor,
   ) {
+    final settings = _settingsService.settings;
+    final glass = settings.liquidGlassEnabled;
+    final isDark = settings.effectiveDarkMode;
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: AppMotion.normal,
+      curve: AppMotion.easeOut,
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: surfaceColor.withValues(alpha: 0.5),
+        color: surfaceColor.withValues(alpha: glass ? 0.12 : 0.5),
         border: Border(
           bottom: BorderSide(
-            color: const Color(0xFF49454F).withValues(alpha: 0.3),
+            color: glass
+                ? (isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.06))
+                : const Color(0xFF49454F).withValues(alpha: 0.3),
           ),
         ),
       ),
@@ -2122,6 +2399,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             _buildMenuItem('保存', 'Ctrl+S', _saveFile),
             _buildMenuItem('另存为', 'Ctrl+Shift+S', _saveAsFile),
             const PopupMenuDivider(),
+            _buildMenuItem('最近打开', '', _showRecentFilesDialog),
             _buildMenuItem('重新加载', 'F5', _reloadFile),
           ], onSurfaceColor),
           _buildToolbarButton('编辑', [
@@ -2142,7 +2420,13 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             _buildMenuItem('缩小字体', 'Ctrl+-', _zoomOut),
             _buildMenuItem('重置字体', 'Ctrl+0', _resetFontSize),
             const PopupMenuDivider(),
+            _buildMenuItem('文档统计', '', _showDocumentStats),
             _buildMenuItem('切换主题', 'Ctrl+Shift+D', _toggleTheme),
+            _buildMenuItem(
+              settings.liquidGlassEnabled ? '关闭液态玻璃' : '液态玻璃效果',
+              'Ctrl+Shift+L',
+              _toggleLiquidGlass,
+            ),
             if (_isDesktopPlatform) ...[
               _buildMenuItem(
                 _isFullScreen ? '退出全屏' : '全屏',
@@ -2247,11 +2531,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
           ? const Color(0xFF2B2930)
           : const Color(0xFFFEF7FF),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-        child: Text(
-          label,
-          style: TextStyle(fontSize: 13, color: onSurfaceColor),
+      child: HoverScale(
+        scale: 1.04,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Text(
+            label,
+            style: TextStyle(fontSize: 13, color: onSurfaceColor),
+          ),
         ),
       ),
       itemBuilder: (context) => items,
@@ -2526,17 +2813,23 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   Widget _buildStatusBar(Color onSurfaceColor, Color surfaceColor) {
     final settings = _settingsService.settings;
     final syncOn = settings.syncMarkdownScroll;
+    final glass = settings.liquidGlassEnabled;
+    final isDark = settings.effectiveDarkMode;
 
     return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      curve: Curves.easeOutCubic,
+      duration: AppMotion.normal,
+      curve: AppMotion.easeOut,
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
-        color: surfaceColor.withValues(alpha: 0.5),
+        color: surfaceColor.withValues(alpha: glass ? 0.12 : 0.5),
         border: Border(
           top: BorderSide(
-            color: const Color(0xFF49454F).withValues(alpha: 0.3),
+            color: glass
+                ? (isDark
+                    ? Colors.white.withValues(alpha: 0.12)
+                    : Colors.black.withValues(alpha: 0.06))
+                : const Color(0xFF49454F).withValues(alpha: 0.3),
           ),
         ),
       ),

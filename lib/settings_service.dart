@@ -17,6 +17,8 @@ class AppSettings {
 
   double editorFontSize;
   bool syncMarkdownScroll;
+  bool liquidGlassEnabled;
+  List<String> recentFiles;
 
   AppSettings({
     this.enablePhotoBackground = false,
@@ -30,7 +32,9 @@ class AppSettings {
     this.simulateFluentDesign = false,
     this.editorFontSize = 15.0,
     this.syncMarkdownScroll = true,
-  });
+    this.liquidGlassEnabled = false,
+    List<String>? recentFiles,
+  }) : recentFiles = recentFiles ?? [];
 
   /// 实际生效的深色模式（支持跟随系统主题）
   bool get effectiveDarkMode {
@@ -52,6 +56,8 @@ class AppSettings {
       'simulateFluentDesign': simulateFluentDesign,
       'editorFontSize': editorFontSize,
       'syncMarkdownScroll': syncMarkdownScroll,
+      'liquidGlassEnabled': liquidGlassEnabled,
+      'recentFiles': recentFiles,
     };
   }
 
@@ -68,6 +74,11 @@ class AppSettings {
       simulateFluentDesign: json['simulateFluentDesign'] ?? false,
       editorFontSize: (json['editorFontSize'] ?? 15.0).toDouble().clamp(10.0, 32.0).toDouble(),
       syncMarkdownScroll: json['syncMarkdownScroll'] ?? true,
+      liquidGlassEnabled: json['liquidGlassEnabled'] ?? false,
+      recentFiles: ((json['recentFiles'] as List?) ?? const [])
+          .whereType<String>()
+          .take(10)
+          .toList(),
     );
   }
 }
@@ -188,6 +199,34 @@ class SettingsService extends ChangeNotifier with WidgetsBindingObserver {
 
   void setSyncMarkdownScroll(bool value) {
     _settings.syncMarkdownScroll = value;
+    _saveSettings();
+  }
+
+  void setLiquidGlassEnabled(bool value) {
+    _settings.liquidGlassEnabled = value;
+    _saveSettings();
+  }
+
+  void addRecentFile(String path) {
+    if (path.isEmpty) return;
+    final list = _settings.recentFiles;
+    list.remove(path);
+    list.insert(0, path);
+    if (list.length > 10) {
+      list.removeRange(10, list.length);
+    }
+    _saveSettings();
+  }
+
+  void removeRecentFile(String path) {
+    if (_settings.recentFiles.remove(path)) {
+      _saveSettings();
+    }
+  }
+
+  void clearRecentFiles() {
+    if (_settings.recentFiles.isEmpty) return;
+    _settings.recentFiles.clear();
     _saveSettings();
   }
 
