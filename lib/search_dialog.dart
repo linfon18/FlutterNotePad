@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'settings_service.dart';
 
 class SearchDialog extends StatefulWidget {
@@ -59,6 +60,7 @@ class _SearchDialogState extends State<SearchDialog> {
       targetText = searchText.toLowerCase();
     }
 
+    final wordCharRegex = RegExp(r'[a-zA-Z0-9\u4e00-\u9fa5]');
     int start = 0;
     while (true) {
       final index = sourceText.indexOf(targetText, start);
@@ -70,10 +72,7 @@ class _SearchDialogState extends State<SearchDialog> {
             ? fullText[index + targetText.length] 
             : ' ';
         
-        final isWordChar = (String c) => 
-            RegExp(r'[a-zA-Z0-9\u4e00-\u9fa5]').hasMatch(c);
-        
-        if (isWordChar(before) || isWordChar(after)) {
+        if (wordCharRegex.hasMatch(before) || wordCharRegex.hasMatch(after)) {
           start = index + 1;
           continue;
         }
@@ -128,15 +127,17 @@ class _SearchDialogState extends State<SearchDialog> {
     final accentColor = settings.enableCustomColor 
         ? settings.accentColor 
         : const Color(0xFFD0BCFF);
-    final isDark = settings.isDarkMode;
+    final isDark = settings.effectiveDarkMode;
     final surfaceColor = isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFEF7FF);
     final onSurfaceColor = isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20);
+    final maxWidth =
+        (MediaQuery.sizeOf(context).width - 80).clamp(280.0, 500.0).toDouble();
 
     return Dialog(
       backgroundColor: surfaceColor,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        width: 500,
+        width: maxWidth,
         padding: const EdgeInsets.all(24),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -160,33 +161,46 @@ class _SearchDialogState extends State<SearchDialog> {
               ],
             ),
             const SizedBox(height: 16),
-            TextField(
-              controller: _searchController,
-              autofocus: true,
-              style: TextStyle(color: onSurfaceColor),
-              decoration: InputDecoration(
-                hintText: '输入要查找的内容...',
-                hintStyle: TextStyle(color: onSurfaceColor.withOpacity(0.5)),
-                prefixIcon: Icon(Icons.search, color: accentColor),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        icon: Icon(Icons.clear, color: onSurfaceColor.withOpacity(0.5)),
-                        onPressed: () {
-                          _searchController.clear();
-                        },
-                      )
-                    : null,
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: accentColor.withOpacity(0.3)),
-                ),
-                enabledBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: onSurfaceColor.withOpacity(0.2)),
-                ),
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: accentColor),
+            Focus(
+              onKeyEvent: (node, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.enter &&
+                    HardwareKeyboard.instance.isShiftPressed) {
+                  _previousMatch();
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextField(
+                controller: _searchController,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onSubmitted: (_) => _nextMatch(),
+                style: TextStyle(color: onSurfaceColor),
+                decoration: InputDecoration(
+                  hintText: '输入要查找的内容...',
+                  hintStyle: TextStyle(color: onSurfaceColor.withOpacity(0.5)),
+                  prefixIcon: Icon(Icons.search, color: accentColor),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: Icon(Icons.clear, color: onSurfaceColor.withOpacity(0.5)),
+                          onPressed: () {
+                            _searchController.clear();
+                          },
+                        )
+                      : null,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: accentColor.withOpacity(0.3)),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: onSurfaceColor.withOpacity(0.2)),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(8),
+                    borderSide: BorderSide(color: accentColor),
+                  ),
                 ),
               ),
             ),
@@ -238,12 +252,12 @@ class _SearchDialogState extends State<SearchDialog> {
                     IconButton(
                       onPressed: _matches.isEmpty ? null : _previousMatch,
                       icon: Icon(Icons.arrow_upward, color: _matches.isEmpty ? onSurfaceColor.withOpacity(0.3) : accentColor),
-                      tooltip: '上一个',
+                      tooltip: '上一个 (Shift+Enter)',
                     ),
                     IconButton(
                       onPressed: _matches.isEmpty ? null : _nextMatch,
                       icon: Icon(Icons.arrow_downward, color: _matches.isEmpty ? onSurfaceColor.withOpacity(0.3) : accentColor),
-                      tooltip: '下一个',
+                      tooltip: '下一个 (Enter)',
                     ),
                   ],
                 ),

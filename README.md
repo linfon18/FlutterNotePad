@@ -25,15 +25,38 @@
 ## ✨ 功能特性
 
 - 📝 **跨平台文本编辑** - 支持 Windows、macOS、Linux、Android 和 Web
+- ⚡ **性能优化** - 实时预览防抖、语法高亮缓存、大文件异步解码、按需局部刷新
+- 🔄 **Markdown 分屏同步预览** - 编辑区与预览区双向同步滚动，输入实时刷新预览
+- ⌨️ **完整快捷键** - 新建、打开、保存、撤销、重做、查找、字体缩放、主题切换等
 - 🎨 **自定义主题** - 支持自定义主题色和背景图片
-- 🌓 **主题切换** - 深色/浅色/自动三种模式
-- 📄 **Markdown 支持** - 实时预览和分屏编辑
-- 🔍 **文本查找** - 支持大小写敏感和全字匹配
+- 🌓 **主题切换** - 深色/浅色/自动（跟随系统）三种模式
+- 📄 **Markdown 支持** - 实时预览、分屏编辑、快捷切换
+- 🔍 **文本查找** - 支持大小写敏感和全字匹配，Enter 快速跳转
 - 🪵 **日志高亮** - error/warn 关键字着色显示
 - 📊 **JSON 工具** - 格式化、压缩、验证、Dart 类生成
 - 🔷 **C# 语法高亮** - 完整的 C# 语法支持
 - 🌐 **多编码支持** - UTF-8、GBK、Latin-1 自动检测
-- 📦 **大文件优化** - 分段读取避免卡顿
+- 📦 **大文件优化** - 异步流式解码避免界面卡顿
+- 🛡️ **保存确认** - 新建、打开、关闭窗口前提示保存
+
+## ⌨️ 快捷键
+
+| 快捷键 | 功能 |
+|--------|------|
+| `Ctrl/Cmd + N` | 新建文件 |
+| `Ctrl/Cmd + O` | 打开文件 |
+| `Ctrl/Cmd + S` | 保存文件 |
+| `Ctrl/Cmd + Shift + S` | 另存为 |
+| `Ctrl/Cmd + Z` | 撤销 |
+| `Ctrl/Cmd + Y` / `Ctrl/Cmd + Shift + Z` | 重做 |
+| `Ctrl/Cmd + X / C / V / A` | 剪切 / 复制 / 粘贴 / 全选 |
+| `Ctrl/Cmd + F` | 查找 |
+| `Ctrl/Cmd + +` / `-` / `0` | 放大 / 缩小 / 重置字体 |
+| `Ctrl/Cmd + Shift + V` | 切换 Markdown 预览 |
+| `Ctrl/Cmd + Shift + M` | 切换 Markdown 分屏同步预览 |
+| `Ctrl/Cmd + Shift + D` | 切换深色/浅色主题 |
+| `F5` | 重新加载当前文件 |
+| `Tab` / `Shift + Tab` | 缩进 / 取消缩进 |
 
 ## 📥 下载安装
 
@@ -89,6 +112,13 @@ flutter build web --release        # Web
 - [file_selector](https://pub.dev/packages/file_selector) - 文件选择
 - [flutter_markdown](https://pub.dev/packages/flutter_markdown) - Markdown 渲染
 - [shared_preferences](https://pub.dev/packages/shared_preferences) - 本地存储
+
+### 最新版本 v1.0.1
+
+- Markdown 分屏双向同步滚动与实时预览
+- 全局快捷键与撤销重做、剪贴板操作
+- 性能优化：预览防抖、高亮缓存、大文件异步解码
+- 修复自动主题、关闭窗口保存确认、日志文件误判等问题
 
 ## 📸 截图
 

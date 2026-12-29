@@ -36,7 +36,7 @@ class _NotePadAppState extends State<NotePadApp> {
     final accentColor = settings.enableCustomColor 
         ? settings.accentColor 
         : const Color(0xFFD0BCFF);
-    final isDark = settings.isDarkMode;
+    final isDark = settings.effectiveDarkMode;
 
     return MaterialApp(
       title: 'FlutterNotePad',

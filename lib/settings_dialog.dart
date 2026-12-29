@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
+import 'app_info.dart';
 import 'settings_service.dart';
 
 class SettingsDialog extends StatefulWidget {
@@ -49,7 +51,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final accentColor = settings.enableCustomColor 
         ? settings.accentColor 
         : const Color(0xFFD0BCFF);
-    final isDark = settings.isDarkMode;
+    final isDark = settings.effectiveDarkMode;
     final surfaceColor = isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFEF7FF);
     final onSurfaceColor = isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20);
 
@@ -118,6 +120,28 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       ),
                     ],
                     const SizedBox(height: 24),
+                    _buildSectionTitle('编辑器', accentColor, onSurfaceColor),
+                    const SizedBox(height: 16),
+                    _buildSliderTile(
+                      '字体大小',
+                      settings.editorFontSize,
+                      10,
+                      32,
+                      (value) => _settingsService.setEditorFontSize(value),
+                      accentColor,
+                      onSurfaceColor,
+                      divisions: 22,
+                      formatter: (value) => '${value.round()} px',
+                    ),
+                    const SizedBox(height: 12),
+                    _buildSwitchTile(
+                      'Markdown 分屏同步滚动',
+                      settings.syncMarkdownScroll,
+                      (value) => _settingsService.setSyncMarkdownScroll(value),
+                      accentColor,
+                      onSurfaceColor,
+                    ),
+                    const SizedBox(height: 24),
                     _buildSectionTitle('界面设置', accentColor, onSurfaceColor),
                     const SizedBox(height: 16),
                     _buildSliderTile(
@@ -173,7 +197,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       ),
                     ),
                     Text(
-                      '版本 1.0.0',
+                      '版本 $kAppVersion',
                       style: TextStyle(
                         fontSize: 12,
                         color: onSurfaceColor.withOpacity(0.6),
@@ -229,8 +253,17 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   Widget _buildGithubCard(Color onSurfaceColor, bool isDark) {
     return GestureDetector(
-      onTap: () {
-        // 可以在这里添加打开 GitHub 链接的功能
+      onTap: () async {
+        await Clipboard.setData(
+          const ClipboardData(text: 'https://github.com/linfon18/FlutterNotePad'),
+        );
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('GitHub 链接已复制到剪贴板'),
+            duration: Duration(milliseconds: 1400),
+          ),
+        );
       },
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -261,9 +294,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     ),
                   ),
                   Text(
-                    'linfon18',
+                    'github.com/linfon18/FlutterNotePad',
+                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 14,
+                      fontSize: 13,
                       fontWeight: FontWeight.w600,
                       color: onSurfaceColor,
                     ),
@@ -272,7 +306,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               ),
             ),
             Icon(
-              Icons.open_in_new,
+              Icons.copy_outlined,
               size: 16,
               color: onSurfaceColor.withOpacity(0.5),
             ),
@@ -330,8 +364,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 child: _buildThemeOption(
                   '自动',
                   Icons.brightness_auto,
-                  !isDark,
-                  () => _settingsService.setDarkMode(false),
+                  settings.useSystemTheme,
+                  () => _settingsService
+                      .setThemeOption(useSystemTheme: true),
                   accentColor,
                   onSurfaceColor,
                 ),
@@ -341,8 +376,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 child: _buildThemeOption(
                   '浅色',
                   Icons.light_mode,
-                  !isDark,
-                  () => _settingsService.setDarkMode(false),
+                  !settings.useSystemTheme && !settings.isDarkMode,
+                  () => _settingsService
+                      .setThemeOption(useSystemTheme: false, isDarkMode: false),
                   accentColor,
                   onSurfaceColor,
                 ),
@@ -352,8 +388,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 child: _buildThemeOption(
                   '深色',
                   Icons.dark_mode,
-                  isDark,
-                  () => _settingsService.setDarkMode(true),
+                  !settings.useSystemTheme && settings.isDarkMode,
+                  () => _settingsService
+                      .setThemeOption(useSystemTheme: false, isDarkMode: true),
                   accentColor,
                   onSurfaceColor,
                 ),
@@ -628,8 +665,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
     double max,
     ValueChanged<double> onChanged,
     Color accentColor,
-    Color onSurfaceColor,
-  ) {
+    Color onSurfaceColor, {
+    int? divisions,
+    String Function(double)? formatter,
+  }) {
+    final valueLabel =
+        formatter != null ? formatter(value) : '${(value * 100).toInt()}%';
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
@@ -650,7 +691,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 ),
               ),
               Text(
-                '${(value * 100).toInt()}%',
+                valueLabel,
                 style: TextStyle(
                   fontSize: 12,
                   color: accentColor,
@@ -663,6 +704,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             value: value,
             min: min,
             max: max,
+            divisions: divisions,
             onChanged: onChanged,
             activeColor: accentColor,
             inactiveColor: onSurfaceColor.withOpacity(0.2),

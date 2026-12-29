@@ -117,10 +117,12 @@ class LogHighlighter {
   }
   
   static bool isLogFile(String filename) {
-    final ext = filename.toLowerCase().split('.').last;
-    return ext == 'log' || 
-           filename.toLowerCase().contains('log') ||
-           filename.toLowerCase().contains('error') ||
-           filename.toLowerCase().contains('debug');
+    if (filename.isEmpty) return false;
+    final name = filename.replaceAll('\\', '/').split('/').last.toLowerCase();
+    final ext = name.contains('.') ? name.split('.').last : '';
+    return ext == 'log' ||
+        name.contains('.log.') ||
+        name.contains('error') ||
+        name.contains('debug');
   }
 }

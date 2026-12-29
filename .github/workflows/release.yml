@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number (e.g., 1.0.0)'
+        description: 'Version number (e.g., 1.0.1)'
         required: true
-        default: '1.0.0'
+        default: '1.0.1'
 
 permissions:
   contents: write
@@ -214,14 +214,17 @@ jobs:
             
             ### 功能特性
             - 📝 跨平台文本编辑器
+            - ⚡ 性能优化：实时预览防抖、高亮缓存、大文件异步解码
+            - 🔄 Markdown 分屏双向同步滚动与实时预览
+            - ⌨️ 完整快捷键支持（新建/打开/保存/撤销/重做/查找/缩放/主题等）
             - 🎨 自定义主题色和背景图片
-            - 🌓 深色/浅色/自动主题切换
-            - 📄 Markdown 预览和分屏编辑
-            - 🔍 文本查找功能
+            - 🌓 深色/浅色/自动（跟随系统）主题切换
+            - 🔍 文本查找功能（支持大小写与全字匹配）
             - 🪵 日志文件语法高亮
-            - 📊 JSON 格式化、压缩、验证
+            - 📊 JSON 格式化、压缩、验证与 Dart 类生成
             - 🔷 C# 语法高亮支持
-            - 🌐 多编码支持
+            - 🌐 多编码支持（UTF-8 / GBK / Latin-1 自动检测）
+            - 🛡️ 关闭窗口前保存确认
             
             ### 开发者
             linfon18 @ Loft Games

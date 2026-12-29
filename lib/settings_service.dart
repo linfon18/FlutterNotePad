@@ -1,5 +1,4 @@
 import 'dart:convert';
-import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -8,12 +7,16 @@ class AppSettings {
   String? photoBackgroundPath;
   double backgroundOpacity;
   double controlOpacity;
-  
+
   Color accentColor;
   bool enableCustomColor;
   bool isDarkMode;
-  
+  bool useSystemTheme;
+
   bool simulateFluentDesign;
+
+  double editorFontSize;
+  bool syncMarkdownScroll;
 
   AppSettings({
     this.enablePhotoBackground = false,
@@ -23,8 +26,18 @@ class AppSettings {
     this.accentColor = const Color(0xFFD0BCFF),
     this.enableCustomColor = false,
     this.isDarkMode = true,
+    this.useSystemTheme = false,
     this.simulateFluentDesign = false,
+    this.editorFontSize = 15.0,
+    this.syncMarkdownScroll = true,
   });
+
+  /// 实际生效的深色模式（支持跟随系统主题）
+  bool get effectiveDarkMode {
+    if (!useSystemTheme) return isDarkMode;
+    final brightness = WidgetsBinding.instance.platformDispatcher.platformBrightness;
+    return brightness == Brightness.dark;
+  }
 
   Map<String, dynamic> toJson() {
     return {
@@ -32,10 +45,13 @@ class AppSettings {
       'photoBackgroundPath': photoBackgroundPath,
       'backgroundOpacity': backgroundOpacity,
       'controlOpacity': controlOpacity,
-      'accentColor': accentColor.value,
+      'accentColor': accentColor.toARGB32(),
       'enableCustomColor': enableCustomColor,
       'isDarkMode': isDarkMode,
+      'useSystemTheme': useSystemTheme,
       'simulateFluentDesign': simulateFluentDesign,
+      'editorFontSize': editorFontSize,
+      'syncMarkdownScroll': syncMarkdownScroll,
     };
   }
 
@@ -43,29 +59,43 @@ class AppSettings {
     return AppSettings(
       enablePhotoBackground: json['enablePhotoBackground'] ?? false,
       photoBackgroundPath: json['photoBackgroundPath'],
-      backgroundOpacity: json['backgroundOpacity'] ?? 0.4,
-      controlOpacity: json['controlOpacity'] ?? 0.92,
+      backgroundOpacity: (json['backgroundOpacity'] ?? 0.4).toDouble(),
+      controlOpacity: (json['controlOpacity'] ?? 0.92).toDouble(),
       accentColor: Color(json['accentColor'] ?? 0xFFD0BCFF),
       enableCustomColor: json['enableCustomColor'] ?? false,
       isDarkMode: json['isDarkMode'] ?? true,
+      useSystemTheme: json['useSystemTheme'] ?? false,
       simulateFluentDesign: json['simulateFluentDesign'] ?? false,
+      editorFontSize: (json['editorFontSize'] ?? 15.0).toDouble().clamp(10.0, 32.0).toDouble(),
+      syncMarkdownScroll: json['syncMarkdownScroll'] ?? true,
     );
   }
 }
 
-class SettingsService extends ChangeNotifier {
+class SettingsService extends ChangeNotifier with WidgetsBindingObserver {
   static final SettingsService _instance = SettingsService._internal();
   factory SettingsService() => _instance;
   SettingsService._internal();
 
   late SharedPreferences _prefs;
   AppSettings _settings = AppSettings();
-  
+  bool _initialized = false;
+
   AppSettings get settings => _settings;
 
   Future<void> init() async {
+    if (_initialized) return;
+    WidgetsBinding.instance.addObserver(this);
     _prefs = await SharedPreferences.getInstance();
     _loadSettings();
+    _initialized = true;
+  }
+
+  @override
+  void didChangePlatformBrightness() {
+    if (_settings.useSystemTheme) {
+      notifyListeners();
+    }
   }
 
   void _loadSettings() {
@@ -129,11 +159,35 @@ class SettingsService extends ChangeNotifier {
 
   void setDarkMode(bool value) {
     _settings.isDarkMode = value;
+    _settings.useSystemTheme = false;
+    _saveSettings();
+  }
+
+  void setUseSystemTheme(bool value) {
+    _settings.useSystemTheme = value;
+    _saveSettings();
+  }
+
+  void setThemeOption({required bool useSystemTheme, bool? isDarkMode}) {
+    _settings.useSystemTheme = useSystemTheme;
+    if (isDarkMode != null) {
+      _settings.isDarkMode = isDarkMode;
+    }
     _saveSettings();
   }
 
   void setSimulateFluentDesign(bool value) {
     _settings.simulateFluentDesign = value;
+    _saveSettings();
+  }
+
+  void setEditorFontSize(double value) {
+    _settings.editorFontSize = value.clamp(10.0, 32.0).toDouble();
+    _saveSettings();
+  }
+
+  void setSyncMarkdownScroll(bool value) {
+    _settings.syncMarkdownScroll = value;
     _saveSettings();
   }
 
