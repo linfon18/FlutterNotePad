@@ -41,6 +41,8 @@ class _NotePadAppState extends State<NotePadApp> {
     return MaterialApp(
       title: 'FlutterNotePad',
       debugShowCheckedModeBanner: false,
+      themeAnimationDuration: const Duration(milliseconds: 220),
+      themeAnimationCurve: Curves.easeOutCubic,
       theme: _buildTheme(accentColor, isDark),
       home: const NotePadHome(),
     );

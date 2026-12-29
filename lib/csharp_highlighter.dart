@@ -44,7 +44,8 @@ class CSharpHighlighter {
 
   /// 检测文件是否为 C# 文件
   static bool isCSharpFile(String filePath) {
-    return filePath.toLowerCase().endsWith('.cs');
+    final lower = filePath.toLowerCase();
+    return lower.endsWith('.cs') || lower.endsWith('.csx');
   }
 
   /// 高亮 C# 代码

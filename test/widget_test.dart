@@ -8,28 +8,77 @@ import 'package:flutter_notepad/log_highlighter.dart';
 import 'package:flutter_notepad/markdown_preview.dart';
 import 'package:flutter_notepad/notepad_app.dart';
 import 'package:flutter_notepad/notepad_home.dart';
+import 'package:flutter_notepad/search_dialog.dart';
 import 'package:flutter_notepad/settings_service.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  setUpAll(() async {
+    SharedPreferences.setMockInitialValues({});
+    await SettingsService().init();
+  });
+
   group('EncodingDetector', () {
     test('decodes UTF-8 text', () {
-      expect(EncodingDetector.decodeWithAutoDetect([0xE4, 0xB8, 0xAD, 0xE6, 0x96, 0x87]), '中文');
+      expect(
+        EncodingDetector.decodeWithAutoDetect(
+            [0xE4, 0xB8, 0xAD, 0xE6, 0x96, 0x87]),
+        '中文',
+      );
     });
 
-    test('decodes GBK text', () {
-      final bytes = EncodingDetector.encodeGBK('中文测试');
-      expect(EncodingDetector.decodeWithAutoDetect(bytes), '中文测试');
+    test('decodes GBK text and reports encoding', () {
+      final bytes = EncodingDetector.encode('中文测试', TextEncodingKind.gbk);
+      final decoded = EncodingDetector.decodeWithInfo(bytes);
+      expect(decoded.text, '中文测试');
+      expect(decoded.encoding, TextEncodingKind.gbk);
     });
 
     test('decodes UTF-8 BOM text', () {
       final bytes = [0xEF, 0xBB, 0xBF, ...'hello'.codeUnits];
-      expect(EncodingDetector.decodeWithAutoDetect(bytes), 'hello');
+      final decoded = EncodingDetector.decodeWithInfo(bytes);
+      expect(decoded.text, 'hello');
+      expect(decoded.encoding, TextEncodingKind.utf8Bom);
+    });
+
+    test('round-trips UTF-16 LE and BE', () {
+      final le = EncodingDetector.encode('Hello 中文', TextEncodingKind.utf16le);
+      final leDecoded = EncodingDetector.decodeWithInfo(le);
+      expect(leDecoded.text, 'Hello 中文');
+      expect(leDecoded.encoding, TextEncodingKind.utf16le);
+
+      final be = EncodingDetector.encode('Hello 中文', TextEncodingKind.utf16be);
+      final beDecoded = EncodingDetector.decodeWithInfo(be);
+      expect(beDecoded.text, 'Hello 中文');
+      expect(beDecoded.encoding, TextEncodingKind.utf16be);
+    });
+
+    test('detects UTF-16 without BOM', () {
+      final bytes = [0x00, 0x48, 0x00, 0x69]; // "Hi" in UTF-16 BE
+      final decoded = EncodingDetector.decodeWithInfo(bytes);
+      expect(decoded.text, 'Hi');
+      expect(decoded.encoding, TextEncodingKind.utf16be);
+    });
+
+    test('detects binary files', () {
+      expect(EncodingDetector.isBinary([0x00, 0x01, 0x02, 0x03]), isTrue);
+      expect(EncodingDetector.isBinary([0x48, 0x65, 0x6C, 0x6C, 0x6F]), isFalse);
+      expect(
+        EncodingDetector.isBinary(
+            EncodingDetector.encode('Hi', TextEncodingKind.utf16le)),
+        isFalse,
+      );
     });
 
     test('handles empty input', () {
       expect(EncodingDetector.decodeWithAutoDetect([]), '');
+    });
+
+    test('encoding labels', () {
+      expect(EncodingDetector.label(TextEncodingKind.utf8), 'UTF-8');
+      expect(EncodingDetector.label(TextEncodingKind.gbk), 'GBK');
+      expect(EncodingDetector.label(TextEncodingKind.utf16be), 'UTF-16 BE');
     });
   });
 
@@ -48,7 +97,8 @@ void main() {
     });
 
     test('generates Dart class', () {
-      final code = JsonFormatter.generateDartClass('{"name":"test","age":18}', 'User');
+      final code =
+          JsonFormatter.generateDartClass('{"name":"test","age":18}', 'User');
       expect(code, contains('class User'));
       expect(code, contains('String name;'));
       expect(code, contains('int age;'));
@@ -97,27 +147,74 @@ void main() {
     });
   });
 
-  testWidgets('MarkdownPreview renders markdown content', (tester) async {
-    await tester.pumpWidget(
-      const MaterialApp(
-        home: Scaffold(
-          body: MarkdownPreview(
-            data: '# Title\n\nHello **world**',
-            isDark: true,
-            accentColor: Colors.purple,
+  group('MarkdownPreview', () {
+    testWidgets('renders GFM tables, task lists and strikethrough',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MarkdownPreview(
+              data: '# Title\n\n- [x] Done\n\n~~old~~\n\n'
+                  '| A | B |\n| --- | --- |\n| 1 | 2 |',
+              isDark: true,
+              accentColor: Colors.purple,
+            ),
           ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MarkdownPreview), findsOneWidget);
+      expect(find.textContaining('Title', findRichText: true), findsWidgets);
+      expect(find.byIcon(Icons.check_box), findsOneWidget);
+    });
+
+    testWidgets('handles missing local image gracefully', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: MarkdownPreview(
+              data: '![missing](not-exists.png)',
+              isDark: false,
+              accentColor: Colors.blue,
+              baseDirectory: '/tmp/notepad-missing-dir',
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(MarkdownPreview), findsOneWidget);
+    });
+  });
+
+  testWidgets('SearchDialog supports replace all', (tester) async {
+    final controller = TextEditingController(text: 'foo bar foo');
+    addTearDown(controller.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SearchDialog(textController: controller),
         ),
       ),
     );
-    await tester.pumpAndSettle();
-    expect(find.byType(MarkdownPreview), findsOneWidget);
-    expect(find.textContaining('Title', findRichText: true), findsWidgets);
+    await tester.pump();
+
+    final fields = find.byType(TextField);
+    expect(fields, findsNWidgets(2));
+
+    await tester.enterText(fields.at(0), 'foo');
+    await tester.pump(const Duration(milliseconds: 150));
+    expect(find.text('1 / 2'), findsOneWidget);
+
+    await tester.enterText(fields.at(1), 'baz');
+    await tester.pump();
+    await tester.tap(find.text('全部替换'));
+    await tester.pump();
+    expect(controller.text, 'baz bar baz');
   });
 
-  testWidgets('NotePad app renders editor and updates status on typing', (tester) async {
-    SharedPreferences.setMockInitialValues({});
-    await SettingsService().init();
-
+  testWidgets('NotePad app renders editor and updates status on typing',
+      (tester) async {
     tester.view.physicalSize = const Size(1400, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.resetPhysicalSize);
@@ -136,5 +233,6 @@ void main() {
     expect(find.text('已修改'), findsOneWidget);
     expect(find.textContaining('11 字符'), findsOneWidget);
     expect(find.textContaining('2 词'), findsOneWidget);
+    expect(find.textContaining('UTF-8'), findsOneWidget);
   });
 }

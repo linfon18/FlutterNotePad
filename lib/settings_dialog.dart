@@ -54,13 +54,18 @@ class _SettingsDialogState extends State<SettingsDialog> {
     final isDark = settings.effectiveDarkMode;
     final surfaceColor = isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFEF7FF);
     final onSurfaceColor = isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20);
+    final screenSize = MediaQuery.sizeOf(context);
+    final dialogWidth =
+        (screenSize.width - 48).clamp(320.0, 500.0).toDouble();
+    final dialogHeight =
+        (screenSize.height - 96).clamp(360.0, 640.0).toDouble();
 
     return Dialog(
       backgroundColor: surfaceColor,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Container(
-        width: 500,
-        height: 600,
+        width: dialogWidth,
+        height: dialogHeight,
         padding: const EdgeInsets.all(24),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -237,7 +242,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           ),
           const SizedBox(height: 12),
           Text(
-            '仅 Flutter 初学入手尝试，不保证更新',
+            '高性能跨平台文本编辑器 · Markdown 同步预览 · 多编码支持',
             style: TextStyle(
               fontSize: 11,
               color: onSurfaceColor.withOpacity(0.5),
@@ -413,7 +418,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
   ) {
     return GestureDetector(
       onTap: onTap,
-      child: Container(
+      behavior: HitTestBehavior.opaque,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
           color: isSelected ? accentColor.withOpacity(0.2) : onSurfaceColor.withOpacity(0.05),
@@ -501,7 +509,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
               final isSelected = _settingsService.settings.accentColor == color;
               return GestureDetector(
                 onTap: () => _settingsService.setAccentColor(color),
-                child: Container(
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(

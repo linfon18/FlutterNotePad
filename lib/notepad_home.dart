@@ -17,8 +17,8 @@ import 'search_dialog.dart';
 import 'settings_dialog.dart';
 import 'settings_service.dart';
 
-String _decodeBytesAuto(List<int> bytes) =>
-    EncodingDetector.decodeWithAutoDetect(bytes);
+DecodedText _decodeBytesAuto(List<int> bytes) =>
+    EncodingDetector.decodeWithInfo(bytes);
 
 class NotePadHome extends StatefulWidget {
   const NotePadHome({super.key});
@@ -31,6 +31,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   static const double _minFontSize = 10.0;
   static const double _maxFontSize = 32.0;
   static const double _defaultFontSize = 15.0;
+  static const int _maxHighlightChars = 1500000;
 
   final TextEditingController _controller = TextEditingController();
   final FocusNode _focusNode = FocusNode(debugLabel: 'editor');
@@ -58,6 +59,10 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   bool _isLoading = false;
   bool _isCloseHandling = false;
   bool _syncingScroll = false;
+  bool _isFullScreen = false;
+  bool _isAlwaysOnTop = false;
+
+  TextEncodingKind _fileEncoding = TextEncodingKind.utf8;
 
   String _lastText = '';
   Timer? _previewDebounce;
@@ -80,8 +85,15 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   bool get _isMarkdownFile {
     final lower = _currentFile.toLowerCase();
-    return lower.endsWith('.md') || lower.endsWith('.markdown');
+    return lower.endsWith('.md') ||
+        lower.endsWith('.markdown') ||
+        lower.endsWith('.mdown') ||
+        lower.endsWith('.mkd') ||
+        lower.endsWith('.mkdn') ||
+        lower.endsWith('.mdx');
   }
+
+  bool get _isMarkdownViewVisible => _isMarkdownPreview || _isSplitView;
 
   bool get _isHighlightViewVisible =>
       _isHighlightPreview && (_isLogFile || _isCSharpFile);
@@ -123,6 +135,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     _previewText.dispose();
     _stats.dispose();
     _cursorInfo.dispose();
+    _backgroundImage?.evict();
     super.dispose();
   }
 
@@ -144,7 +157,10 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
               : const Duration(milliseconds: 60);
       _previewDebounce = Timer(delay, () {
         if (!mounted) return;
-        _previewText.value = _lastText;
+        // 仅在预览可见时保留/更新预览文本，避免隐藏视图占用旧版本字符串
+        if (_isMarkdownViewVisible) {
+          _previewText.value = _lastText;
+        }
         _stats.value = EditorStats.fromText(_lastText);
       });
     }
@@ -178,12 +194,36 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       text: content,
       selection: const TextSelection.collapsed(offset: 0),
     );
-    _previewText.value = content;
+    _previewText.value = _isMarkdownFile ? content : '';
     _stats.value = EditorStats.fromText(content);
     _cursorInfo.value = const CursorInfo(line: 1, column: 1);
+    _clearHighlightCaches();
+  }
+
+  void _clearHighlightCaches() {
+    _cachedLogSpans = null;
+    _cachedLogText = null;
+    _cachedLogDark = null;
+    _cachedCSharpSpans = null;
+    _cachedCSharpText = null;
+    _cachedCSharpDark = null;
+  }
+
+  void _refreshBackgroundImageCache() {
+    final settings = _settingsService.settings;
+    final path =
+        settings.enablePhotoBackground ? settings.photoBackgroundPath : null;
+    if (path != _backgroundImagePath) {
+      final oldImage = _backgroundImage;
+      _backgroundImagePath = path;
+      _backgroundImage =
+          (path != null && path.isNotEmpty) ? FileImage(File(path)) : null;
+      oldImage?.evict();
+    }
   }
 
   void _onSettingsChanged() {
+    _refreshBackgroundImageCache();
     if (mounted) {
       setState(() {});
     }
@@ -290,6 +330,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       _isCSharpFile = false;
       _isHighlightPreview = false;
       _isLoading = false;
+      _fileEncoding = TextEncodingKind.utf8;
+      _previewText.value = '';
     });
     _focusEditorIfVisible();
   }
@@ -301,10 +343,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     const XTypeGroup textGroup = XTypeGroup(
       label: '文本文件',
       extensions: [
-        'txt', 'md', 'markdown', 'log', 'json', 'xml', 'yaml', 'yml', 'ini',
-        'conf', 'cfg', 'properties', 'bat', 'cmd', 'sh', 'py', 'js', 'ts',
-        'html', 'css', 'java', 'c', 'cpp', 'h', 'hpp', 'cs', 'go', 'rs',
-        'php', 'rb', 'swift', 'kt', 'dart',
+        'txt', 'md', 'markdown', 'mdown', 'mkd', 'mkdn', 'mdx', 'log',
+        'json', 'jsonc', 'xml', 'yaml', 'yml', 'toml', 'ini', 'conf', 'cfg',
+        'properties', 'env', 'csv', 'tsv', 'sql', 'rst', 'adoc', 'tex',
+        'bat', 'cmd', 'sh', 'py', 'js', 'ts', 'jsx', 'tsx', 'html', 'htm',
+        'css', 'scss', 'less', 'vue', 'svelte', 'java', 'c', 'cpp', 'cc',
+        'h', 'hpp', 'cs', 'csx', 'go', 'rs', 'php', 'rb', 'swift', 'kt',
+        'kts', 'dart', 'gradle', 'proto', 'graphql', 'gql', 'svg', 'lock',
+        'gitignore', 'editorconfig', 'dockerfile', 'makefile',
       ],
     );
     const XTypeGroup allGroup = XTypeGroup(label: '所有文件', extensions: []);
@@ -343,19 +389,29 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         bytes = await file.readAsBytes();
       }
 
-      final String content;
-      if (bytes.length > 512 * 1024) {
-        content = await compute(_decodeBytesAuto, bytes);
-      } else {
-        content = EncodingDetector.decodeWithAutoDetect(bytes);
+      if (EncodingDetector.isBinary(bytes)) {
+        if (!mounted) return;
+        setState(() => _isLoading = false);
+        _showErrorDialog('无法打开文件', '检测到二进制文件，FlutterNotePad 仅支持文本文件。');
+        return;
       }
+
+      final DecodedText decoded;
+      if (bytes.length > 512 * 1024) {
+        decoded = await compute(_decodeBytesAuto, bytes);
+      } else {
+        decoded = EncodingDetector.decodeWithInfo(bytes);
+      }
+      // 尽早释放原始字节缓冲区
+      bytes = const [];
 
       if (!mounted) return;
       final displayPath = file.path.isNotEmpty ? file.path : file.name;
       setState(() {
         _isLoading = false;
         _currentFile = displayPath;
-        _setDocumentText(content);
+        _fileEncoding = decoded.encoding;
+        _setDocumentText(decoded.text);
         _isModified = false;
         _updateFileTypeState(resetView: true);
       });
@@ -379,7 +435,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       _isSplitView = false;
       _isJsonPreview = false;
       _isHighlightPreview = _isLogFile || _isCSharpFile;
+      _clearHighlightCaches();
     }
+    _syncPreviewText();
+  }
+
+  void _syncPreviewText() {
+    _previewText.value =
+        (_isMarkdownViewVisible && _isMarkdownFile) ? _controller.text : '';
   }
 
   Future<bool?> _showLargeFileDialog(int fileSize) async {
@@ -453,12 +516,17 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         return;
       }
       final bytes = await file.readAsBytes();
-      final content = bytes.length > 512 * 1024
+      if (EncodingDetector.isBinary(bytes)) {
+        if (mounted) _showErrorDialog('重新加载失败', '检测到二进制文件');
+        return;
+      }
+      final decoded = bytes.length > 512 * 1024
           ? await compute(_decodeBytesAuto, bytes)
-          : EncodingDetector.decodeWithAutoDetect(bytes);
+          : EncodingDetector.decodeWithInfo(bytes);
       if (!mounted) return;
       setState(() {
-        _setDocumentText(content);
+        _fileEncoding = decoded.encoding;
+        _setDocumentText(decoded.text);
         _isModified = false;
         _updateFileTypeState(resetView: false);
       });
@@ -468,13 +536,30 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     }
   }
 
+  List<int>? _encodeCurrentText() {
+    try {
+      return EncodingDetector.encode(_controller.text, _fileEncoding);
+    } catch (e) {
+      if (mounted) {
+        _showErrorDialog(
+          '编码错误',
+          '当前编码 ${EncodingDetector.label(_fileEncoding)} 无法表示全部字符，'
+              '请在“编码”菜单切换为 UTF-8 后重试。\n\n$e',
+        );
+      }
+      return null;
+    }
+  }
+
   Future<bool> _saveFile() async {
     if (_currentFile.isEmpty) {
       return _saveAsFile();
     }
+    final bytes = _encodeCurrentText();
+    if (bytes == null) return false;
     try {
       final file = File(_currentFile);
-      await file.writeAsString(_controller.text);
+      await file.writeAsBytes(bytes, flush: true);
       if (!mounted) return true;
       setState(() => _isModified = false);
       _showSnack('已保存');
@@ -493,8 +578,10 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         suggestedName: suggestedName,
       );
       if (location == null) return false;
+      final bytes = _encodeCurrentText();
+      if (bytes == null) return false;
       final file = File(location.path);
-      await file.writeAsString(_controller.text);
+      await file.writeAsBytes(bytes, flush: true);
       if (!mounted) return true;
       setState(() {
         _currentFile = location.path;
@@ -577,8 +664,54 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   }
 
   @override
+  void onWindowEnterFullScreen() {
+    if (mounted) setState(() => _isFullScreen = true);
+  }
+
+  @override
+  void onWindowLeaveFullScreen() {
+    if (mounted) setState(() => _isFullScreen = false);
+  }
+
+  @override
   void onWindowClose() {
     unawaited(_handleCloseRequest());
+  }
+
+  Future<void> _toggleFullScreen() async {
+    if (!_isDesktopPlatform) return;
+    final target = !_isFullScreen;
+    try {
+      await windowManager.setFullScreen(target);
+      if (mounted) setState(() => _isFullScreen = target);
+    } catch (e) {
+      debugPrint('切换全屏失败: $e');
+    }
+  }
+
+  Future<void> _toggleAlwaysOnTop() async {
+    if (!_isDesktopPlatform) return;
+    final target = !_isAlwaysOnTop;
+    try {
+      await windowManager.setAlwaysOnTop(target);
+      if (mounted) {
+        setState(() => _isAlwaysOnTop = target);
+        _showSnack(target ? '窗口已置顶' : '已取消窗口置顶');
+      }
+    } catch (e) {
+      debugPrint('切换置顶失败: $e');
+    }
+  }
+
+  void _setFileEncoding(TextEncodingKind kind) {
+    if (_fileEncoding == kind) return;
+    setState(() {
+      _fileEncoding = kind;
+      if (_controller.text.isNotEmpty) {
+        _isModified = true;
+      }
+    });
+    _showSnack('保存编码已切换为 ${EncodingDetector.label(kind)}');
   }
 
   Future<void> _handleCloseRequest() async {
@@ -623,7 +756,11 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       } else {
         _isMarkdownPreview = !_isMarkdownPreview;
       }
+      _syncPreviewText();
     });
+    if (_isMarkdownViewVisible) {
+      _schedulePreviewSyncFromEditor();
+    }
     _focusEditorIfVisible();
   }
 
@@ -632,6 +769,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     setState(() {
       _isSplitView = !_isSplitView;
       if (_isSplitView) _isMarkdownPreview = false;
+      _syncPreviewText();
     });
     if (_isSplitView) {
       _schedulePreviewSyncFromEditor();
@@ -644,6 +782,10 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     if (!_isLogFile && !_isCSharpFile) return;
     setState(() {
       _isHighlightPreview = !_isHighlightPreview;
+      if (!_isHighlightPreview) {
+        // 退出高亮视图时释放缓存的 TextSpan，降低内存占用
+        _clearHighlightCaches();
+      }
     });
     _focusEditorIfVisible();
   }
@@ -733,6 +875,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       SnackBar(
         content: Text(message),
         duration: const Duration(milliseconds: 1400),
+        behavior: SnackBarBehavior.floating,
       ),
     );
   }
@@ -796,7 +939,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? settings.accentColor
         : const Color(0xFFD0BCFF);
 
-    return showDialog<String>(
+    final result = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
         backgroundColor:
@@ -847,6 +990,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ],
       ),
     );
+    controller.dispose();
+    return result;
   }
 
   Future<void> _showDartCodeDialog(String className, String code) async {
@@ -1144,7 +1289,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     bind(LogicalKeyboardKey.keyC, _copySelection);
     bind(LogicalKeyboardKey.keyV, _pasteClipboard);
     bind(LogicalKeyboardKey.keyA, _selectAll);
-    bind(LogicalKeyboardKey.keyF, _showSearch);
+    bind(LogicalKeyboardKey.keyF, () => _showSearch());
+    bind(LogicalKeyboardKey.keyH, () => _showSearch(replace: true));
+    bind(LogicalKeyboardKey.keyG, _showGoToLine);
     bind(LogicalKeyboardKey.equal, _zoomIn);
     bind(LogicalKeyboardKey.equal, _zoomIn, shift: true);
     bind(LogicalKeyboardKey.numpadAdd, _zoomIn);
@@ -1156,6 +1303,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     bind(LogicalKeyboardKey.keyD, _toggleTheme, shift: true);
 
     bindings[const SingleActivator(LogicalKeyboardKey.f5)] = _reloadFile;
+    bindings[const SingleActivator(LogicalKeyboardKey.f11)] =
+        _toggleFullScreen;
 
     return bindings;
   }
@@ -1201,14 +1350,148 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     );
   }
 
-  void _showSearch() {
+  void _showSearch({bool replace = false}) {
     showDialog(
       context: context,
       builder: (context) => SearchDialog(
         textController: _controller,
+        focusReplace: replace,
       ),
     ).whenComplete(() {
       if (mounted) _focusEditorIfVisible();
+    });
+  }
+
+  int _countLogicalLines(String text) {
+    if (text.isEmpty) return 1;
+    int lines = 1;
+    for (int i = 0; i < text.length; i++) {
+      if (text.codeUnitAt(i) == 0x0A) lines++;
+    }
+    return lines;
+  }
+
+  Future<void> _showGoToLine() async {
+    final totalLines = _countLogicalLines(_controller.text);
+    final lineController = TextEditingController();
+    final settings = _settingsService.settings;
+    final isDark = settings.effectiveDarkMode;
+    final accentColor = settings.enableCustomColor
+        ? settings.accentColor
+        : const Color(0xFFD0BCFF);
+
+    final result = await showDialog<int>(
+      context: context,
+      builder: (dialogContext) {
+        String? errorText;
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            void submit() {
+              final line = int.tryParse(lineController.text.trim());
+              if (line == null || line < 1 || line > totalLines) {
+                setDialogState(() {
+                  errorText = '请输入 1 到 $totalLines 之间的行号';
+                });
+                return;
+              }
+              Navigator.pop(dialogContext, line);
+            }
+
+            return AlertDialog(
+              backgroundColor:
+                  isDark ? const Color(0xFF1C1B1F) : const Color(0xFFFEF7FF),
+              title: Text(
+                '转到行',
+                style: TextStyle(
+                  color:
+                      isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20),
+                ),
+              ),
+              content: SizedBox(
+                width: 300,
+                child: TextField(
+                  controller: lineController,
+                  autofocus: true,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  onSubmitted: (_) => submit(),
+                  style: TextStyle(
+                    color: isDark
+                        ? const Color(0xFFE6E1E5)
+                        : const Color(0xFF1D1B20),
+                  ),
+                  decoration: InputDecoration(
+                    labelText: '行号 (1 - $totalLines)',
+                    errorText: errorText,
+                    labelStyle: TextStyle(
+                      color: isDark
+                          ? const Color(0xFF938F99)
+                          : const Color(0xFF79747E),
+                    ),
+                  ),
+                ),
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: Text(
+                    '取消',
+                    style: TextStyle(
+                      color: isDark
+                          ? const Color(0xFF938F99)
+                          : const Color(0xFF79747E),
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: submit,
+                  child: Text('跳转', style: TextStyle(color: accentColor)),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    lineController.dispose();
+    if (result != null && mounted) {
+      _jumpToLine(result, totalLines);
+    }
+  }
+
+  void _jumpToLine(int targetLine, int totalLines) {
+    final text = _controller.text;
+    int line = 1;
+    int offset = 0;
+    for (int i = 0; i < text.length; i++) {
+      if (line >= targetLine) break;
+      if (text.codeUnitAt(i) == 0x0A) {
+        line++;
+        offset = i + 1;
+      }
+    }
+
+    setState(() {
+      if (_isMarkdownPreview) _isMarkdownPreview = false;
+      if (_isJsonPreview) _isJsonPreview = false;
+      if (_isHighlightPreview) {
+        _isHighlightPreview = false;
+        _clearHighlightCaches();
+      }
+    });
+    _controller.selection = TextSelection.collapsed(offset: offset);
+    _focusEditorIfVisible();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_editorScrollController.hasClients) return;
+      final max = _editorScrollController.position.maxScrollExtent;
+      if (max <= 0) return;
+      final ratio = totalLines > 1 ? (targetLine - 1) / (totalLines - 1) : 0.0;
+      final targetOffset = (ratio * max).clamp(0.0, max).toDouble();
+      _editorScrollController.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
     });
   }
 
@@ -1286,7 +1569,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
               ),
               const SizedBox(height: 24),
               Text(
-                '一款跨平台、小巧、便携、耐看的文本编辑器\n支持 Markdown 双向同步预览、快捷键与全格式文件',
+                '一款跨平台、高性能、耐看的文本编辑器\n支持 Markdown 双向同步预览、查找替换、多编码与全格式文件',
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -1330,7 +1613,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          body: Container(
+          body: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
             decoration: _buildBackgroundDecoration(),
             child: Column(
               children: [
@@ -1346,13 +1631,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   BoxDecoration _buildBackgroundDecoration() {
     final settings = _settingsService.settings;
-    final path = settings.photoBackgroundPath;
+    _refreshBackgroundImageCache();
 
-    if (settings.enablePhotoBackground && path != null && path.isNotEmpty) {
-      if (_backgroundImagePath != path || _backgroundImage == null) {
-        _backgroundImagePath = path;
-        _backgroundImage = FileImage(File(path));
-      }
+    if (settings.enablePhotoBackground && _backgroundImage != null) {
       return BoxDecoration(
         image: DecorationImage(
           image: _backgroundImage!,
@@ -1386,7 +1667,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         ? kAppName
         : _baseName(_currentFile);
 
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       height: 40,
       decoration: BoxDecoration(
         color: surfaceColor.withValues(
@@ -1499,7 +1782,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       children: [
         _buildSidebar(accentColor, onSurfaceColor, surfaceColor),
         Expanded(
-          child: Container(
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
             margin: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               color: surfaceColor.withValues(alpha: controlOpacity),
@@ -1520,11 +1805,16 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
               child: Column(
                 children: [
                   _buildToolbar(accentColor, onSurfaceColor, surfaceColor),
-                  if (_isLoading)
-                    LinearProgressIndicator(
-                      minHeight: 2,
-                      color: accentColor,
-                    ),
+                  AnimatedSize(
+                    duration: const Duration(milliseconds: 180),
+                    curve: Curves.easeOutCubic,
+                    child: _isLoading
+                        ? LinearProgressIndicator(
+                            minHeight: 2,
+                            color: accentColor,
+                          )
+                        : const SizedBox(width: double.infinity, height: 0),
+                  ),
                   Expanded(
                     child: _buildContentArea(
                       accentColor,
@@ -1547,7 +1837,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     Color onSurfaceColor,
     Color surfaceColor,
   ) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       width: 60,
       margin: const EdgeInsets.only(left: 16, top: 16, bottom: 16),
       decoration: BoxDecoration(
@@ -1721,32 +2013,13 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     Color onSurfaceColor, {
     bool active = false,
   }) {
-    return Tooltip(
-      message: tooltip,
-      preferBelow: false,
-      child: Container(
-        width: 44,
-        height: 44,
-        margin: const EdgeInsets.symmetric(vertical: 3),
-        child: Material(
-          color: active
-              ? accentColor.withValues(alpha: 0.18)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            onTap: onPressed,
-            borderRadius: BorderRadius.circular(8),
-            hoverColor: accentColor.withValues(alpha: 0.15),
-            child: Icon(
-              icon,
-              size: 22,
-              color: active
-                  ? accentColor
-                  : onSurfaceColor.withValues(alpha: 0.8),
-            ),
-          ),
-        ),
-      ),
+    return _SidebarActionButton(
+      icon: icon,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      accentColor: accentColor,
+      onSurfaceColor: onSurfaceColor,
+      active: active,
     );
   }
 
@@ -1828,7 +2101,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     Color onSurfaceColor,
     Color surfaceColor,
   ) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
@@ -1858,7 +2133,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             _buildMenuItem('粘贴', 'Ctrl+V', _pasteClipboard),
             _buildMenuItem('全选', 'Ctrl+A', _selectAll),
             const PopupMenuDivider(),
-            _buildMenuItem('查找', 'Ctrl+F', _showSearch),
+            _buildMenuItem('查找', 'Ctrl+F', () => _showSearch()),
+            _buildMenuItem('替换', 'Ctrl+H', () => _showSearch(replace: true)),
+            _buildMenuItem('转到行', 'Ctrl+G', _showGoToLine),
           ], onSurfaceColor),
           _buildToolbarButton('视图', [
             _buildMenuItem('放大字体', 'Ctrl++', _zoomIn),
@@ -1866,6 +2143,18 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             _buildMenuItem('重置字体', 'Ctrl+0', _resetFontSize),
             const PopupMenuDivider(),
             _buildMenuItem('切换主题', 'Ctrl+Shift+D', _toggleTheme),
+            if (_isDesktopPlatform) ...[
+              _buildMenuItem(
+                _isFullScreen ? '退出全屏' : '全屏',
+                'F11',
+                _toggleFullScreen,
+              ),
+              _buildMenuItem(
+                _isAlwaysOnTop ? '取消窗口置顶' : '窗口置顶',
+                '',
+                _toggleAlwaysOnTop,
+              ),
+            ],
             if (_isMarkdownFile) ...[
               const PopupMenuDivider(),
               _buildMenuItem(
@@ -1880,6 +2169,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
               ),
             ],
           ], onSurfaceColor),
+          _buildToolbarButton(
+            '编码',
+            [
+              for (final kind in TextEncodingKind.values)
+                _buildEncodingMenuItem(kind),
+            ],
+            onSurfaceColor,
+          ),
           const Spacer(),
           IconButton(
             icon: Icon(
@@ -1899,9 +2196,40 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
               size: 18,
               color: onSurfaceColor.withValues(alpha: 0.8),
             ),
-            onPressed: _showSearch,
+            onPressed: () => _showSearch(),
             tooltip: '查找 (Ctrl+F)',
             splashRadius: 18,
+          ),
+        ],
+      ),
+    );
+  }
+
+  PopupMenuItem _buildEncodingMenuItem(TextEncodingKind kind) {
+    final isDark = _settingsService.settings.effectiveDarkMode;
+    final selected = _fileEncoding == kind;
+    final accentColor = _settingsService.settings.enableCustomColor
+        ? _settingsService.settings.accentColor
+        : const Color(0xFFD0BCFF);
+    return PopupMenuItem(
+      onTap: () => _setFileEncoding(kind),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 20,
+            child: selected
+                ? Icon(Icons.check, size: 16, color: accentColor)
+                : null,
+          ),
+          const SizedBox(width: 4),
+          Text(
+            EncodingDetector.label(kind),
+            style: TextStyle(
+              fontSize: 13,
+              color: isDark
+                  ? const Color(0xFFE6E1E5)
+                  : const Color(0xFF1D1B20),
+            ),
           ),
         ],
       ),
@@ -2011,6 +2339,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     return _buildTextArea(accentColor, onSurfaceColor, surfaceColor);
   }
 
+  String? get _currentDirectory {
+    if (_currentFile.isEmpty) return null;
+    final normalized = _currentFile.replaceAll('\\', '/');
+    final index = normalized.lastIndexOf('/');
+    if (index <= 0) return null;
+    return _currentFile.substring(0, index);
+  }
+
   Widget _buildMarkdownPreviewArea(Color accentColor, Color surfaceColor) {
     final settings = _settingsService.settings;
     final isDark = settings.effectiveDarkMode;
@@ -2025,8 +2361,29 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             accentColor: accentColor,
             controller: _previewScrollController,
             fontSize: settings.editorFontSize,
+            baseDirectory: _currentDirectory,
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildPlainTextViewer(Color onSurfaceColor, String text) {
+    final fontSize = _settingsService.settings.editorFontSize;
+    return Container(
+      padding: const EdgeInsets.all(16),
+      child: SingleChildScrollView(
+        child: RepaintBoundary(
+          child: SelectableText(
+            text,
+            style: TextStyle(
+              fontSize: fontSize,
+              height: 1.6,
+              fontFamily: 'Consolas',
+              color: onSurfaceColor,
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -2086,6 +2443,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     bool isDark,
   ) {
     final text = _controller.text;
+    if (text.length > _maxHighlightChars) {
+      return _buildPlainTextViewer(onSurfaceColor, text);
+    }
     final spans = _getLogSpans(text, isDark);
     final fontSize = (_settingsService.settings.editorFontSize - 1)
         .clamp(_minFontSize, _maxFontSize)
@@ -2115,6 +2475,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     bool isDark,
   ) {
     final text = _controller.text;
+    if (text.length > _maxHighlightChars) {
+      return _buildPlainTextViewer(onSurfaceColor, text);
+    }
     final spans = _getCSharpSpans(text, isDark);
     final fontSize = _settingsService.settings.editorFontSize;
 
@@ -2164,7 +2527,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final settings = _settingsService.settings;
     final syncOn = settings.syncMarkdownScroll;
 
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
@@ -2248,8 +2613,10 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
                   final cursorLabel = cursor.line > 0
                       ? 'Ln ${cursor.line}, Col ${cursor.column}  |  '
                       : '';
+                  final encodingLabel =
+                      EncodingDetector.label(_fileEncoding);
                   return Text(
-                    '$cursorLabel${stats.lines} 行 ${stats.characters} 字符 ${stats.words} 词',
+                    '$encodingLabel  |  $cursorLabel${stats.lines} 行 ${stats.characters} 字符 ${stats.words} 词',
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                     style: TextStyle(
@@ -2262,6 +2629,85 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _SidebarActionButton extends StatefulWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onPressed;
+  final Color accentColor;
+  final Color onSurfaceColor;
+  final bool active;
+
+  const _SidebarActionButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    required this.accentColor,
+    required this.onSurfaceColor,
+    required this.active,
+  });
+
+  @override
+  State<_SidebarActionButton> createState() => _SidebarActionButtonState();
+}
+
+class _SidebarActionButtonState extends State<_SidebarActionButton> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final accentColor = widget.accentColor;
+    return Tooltip(
+      message: widget.tooltip,
+      preferBelow: false,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: AnimatedScale(
+          scale: _hovered ? 1.07 : 1.0,
+          duration: const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          child: Container(
+            width: 44,
+            height: 44,
+            margin: const EdgeInsets.symmetric(vertical: 3),
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                onTap: widget.onPressed,
+                borderRadius: BorderRadius.circular(8),
+                hoverColor: Colors.transparent,
+                splashColor: accentColor.withValues(alpha: 0.18),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  decoration: BoxDecoration(
+                    color: widget.active
+                        ? accentColor.withValues(alpha: 0.18)
+                        : (_hovered
+                            ? accentColor.withValues(alpha: 0.12)
+                            : Colors.transparent),
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Icon(
+                    widget.icon,
+                    size: 22,
+                    color: widget.active
+                        ? accentColor
+                        : widget.onSurfaceColor
+                            .withValues(alpha: _hovered ? 1.0 : 0.8),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
