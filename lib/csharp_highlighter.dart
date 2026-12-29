@@ -32,7 +32,7 @@ class CSharpHighlighter {
     'StringBuilder', 'Stream', 'FileStream', 'MemoryStream',
     'BinaryReader', 'BinaryWriter', 'StreamReader', 'StreamWriter',
     'TextReader', 'TextWriter', 'Console', 'Math', 'Convert',
-    'Enum', 'Array', 'Delegate', 'MulticastDelegate',
+    'Enum', 'Delegate', 'MulticastDelegate',
   };
 
   // 预处理指令

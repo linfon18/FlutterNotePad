@@ -90,7 +90,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                   children: [
                     _buildSectionTitle('主题设置', accentColor, onSurfaceColor),
                     const SizedBox(height: 16),
-                    _buildThemeSelector(accentColor, onSurfaceColor, isDark),
+                    _buildThemeSelector(accentColor, onSurfaceColor),
                     const SizedBox(height: 24),
                     _buildSectionTitle('主题色', accentColor, onSurfaceColor),
                     const SizedBox(height: 16),
@@ -340,7 +340,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
     );
   }
 
-  Widget _buildThemeSelector(Color accentColor, Color onSurfaceColor, bool isDark) {
+  Widget _buildThemeSelector(Color accentColor, Color onSurfaceColor) {
+    final settings = _settingsService.settings;
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
