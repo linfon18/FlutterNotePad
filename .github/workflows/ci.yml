@@ -22,7 +22,18 @@ jobs:
         run: flutter pub get
 
       - name: Analyze
-        run: flutter analyze --no-fatal-infos --no-fatal-warnings
+        shell: bash
+        run: |
+          set +e
+          flutter analyze --no-fatal-infos --no-fatal-warnings > analyze_output.txt 2>&1
+          code=$?
+          cat analyze_output.txt
+          if grep -qE "^[[:space:]]*(error|warning)[[:space:]]*•" analyze_output.txt; then
+            exit 1
+          fi
+          if ! grep -qE "issues found|No issues found" analyze_output.txt; then
+            exit $code
+          fi
 
       - name: Test
         run: flutter test
