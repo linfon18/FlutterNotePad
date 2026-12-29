@@ -230,8 +230,8 @@ jobs:
             linfon18 @ Loft Games
           files: |
             artifacts/windows-build/FlutterNotePad-Windows-x64.zip
-            artifacts/android-build/app-release.apk
-            artifacts/android-build/app-release.aab
+            artifacts/android-build/flutter-apk/app-release.apk
+            artifacts/android-build/bundle/release/app-release.aab
             artifacts/linux-build/FlutterNotePad-Linux-x64.tar.gz
             artifacts/macos-build/FlutterNotePad-macOS.zip
             artifacts/web-build/FlutterNotePad-Web.zip
