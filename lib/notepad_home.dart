@@ -77,7 +77,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   bool _cursorCacheValid = true;
 
   ImageProvider? _backgroundImage;
-  String? _backgroundImagePath;
+  String? _backgroundCacheKey;
 
   List<TextSpan>? _cachedLogSpans;
   String? _cachedLogText;
@@ -257,13 +257,17 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final settings = _settingsService.settings;
     final rawPath =
         settings.enablePhotoBackground ? settings.photoBackgroundPath : null;
+    final cacheKey = rawPath == null
+        ? null
+        : '$rawPath|${settings.liteMode ? 'lite' : 'hd'}';
+    if (cacheKey == _backgroundCacheKey) return;
+
     String? path = rawPath;
     if (path != null && path.isEmpty) path = null;
-    if (path == _backgroundImagePath &&
-        (path == null || _backgroundImage != null)) {
-      return;
-    }
-    if (path != null && !kIsWeb) {
+    if (path != null && kIsWeb) {
+      // Web 端不支持 dart:io FileImage，回退为默认渐变背景
+      path = null;
+    } else if (path != null) {
       try {
         if (!File(path).existsSync()) path = null;
       } catch (_) {
@@ -271,9 +275,18 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       }
     }
     final oldImage = _backgroundImage;
-    _backgroundImagePath = path;
-    _backgroundImage =
-        (path != null) ? FileImage(File(path)) : null;
+    _backgroundCacheKey = cacheKey;
+    if (path != null) {
+      // 降采样背景图，模糊场景下细节无感，显著降低显存与解码开销
+      final targetWidth = settings.liteMode ? 1280 : 1920;
+      _backgroundImage = ResizeImage(
+        FileImage(File(path)),
+        width: targetWidth,
+        allowUpscaling: false,
+      );
+    } else {
+      _backgroundImage = null;
+    }
     oldImage?.evict();
   }
 
@@ -1491,7 +1504,18 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   void _toggleLiquidGlass() {
     final target = !_settingsService.settings.liquidGlassEnabled;
     _settingsService.setLiquidGlassEnabled(target);
-    _showSnack(target ? '液态玻璃效果已开启' : '液态玻璃效果已关闭');
+    final lite = _settingsService.settings.liteMode;
+    _showSnack(target
+        ? (lite ? '液态玻璃已开启（轻量模式下为无模糊渐变）' : '液态玻璃效果已开启')
+        : '液态玻璃效果已关闭');
+  }
+
+  void _toggleLiteMode() {
+    final target = !_settingsService.settings.liteMode;
+    _settingsService.setLiteMode(target);
+    _showSnack(target
+        ? '轻量模式已开启：已关闭模糊与动效以降低占用'
+        : '轻量模式已关闭');
   }
 
   Future<void> _showDocumentStats() async {
@@ -1610,6 +1634,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     bind(LogicalKeyboardKey.keyM, _toggleSplitView, shift: true);
     bind(LogicalKeyboardKey.keyD, _toggleTheme, shift: true);
     bind(LogicalKeyboardKey.keyL, _toggleLiquidGlass, shift: true);
+    bind(LogicalKeyboardKey.keyE, _toggleLiteMode, shift: true);
 
     bindings[const SingleActivator(LogicalKeyboardKey.f5)] = _reloadFile;
     bindings[const SingleActivator(LogicalKeyboardKey.f11)] =
@@ -1796,11 +1821,15 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       if (max <= 0) return;
       final ratio = totalLines > 1 ? (targetLine - 1) / (totalLines - 1) : 0.0;
       final targetOffset = (ratio * max).clamp(0.0, max).toDouble();
-      _editorScrollController.animateTo(
-        targetOffset,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
-      );
+      if (shouldReduceMotion(context)) {
+        _editorScrollController.jumpTo(targetOffset);
+      } else {
+        _editorScrollController.animateTo(
+          targetOffset,
+          duration: AppMotion.normal,
+          curve: AppMotion.silk,
+        );
+      }
     });
   }
 
@@ -1922,15 +1951,23 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       child: Focus(
         autofocus: true,
         child: Scaffold(
-          body: AnimatedContainer(
-            duration: const Duration(milliseconds: 220),
-            curve: Curves.easeOutCubic,
-            decoration: _buildBackgroundDecoration(),
-            child: Column(
-              children: [
-                _buildTitleBar(accentColor, isDark),
-                Expanded(child: _buildEditor(accentColor, isDark)),
-              ],
+          body: BackdropGroup(
+            child: AnimatedContainer(
+              duration: motionDuration(context, AppMotion.normal),
+              curve: AppMotion.silk,
+              decoration: _buildBackgroundDecoration(),
+              child: Column(
+                children: [
+                  RepaintBoundary(
+                    child: _buildTitleBar(accentColor, isDark),
+                  ),
+                  Expanded(
+                    child: RepaintBoundary(
+                      child: _buildEditor(accentColor, isDark),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -1947,6 +1984,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         image: DecorationImage(
           image: _backgroundImage!,
           fit: BoxFit.cover,
+          filterQuality: FilterQuality.low,
           opacity: settings.backgroundOpacity,
         ),
       );
@@ -1980,6 +2018,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
     return GlassPanel(
       enabled: glass,
+      liteMode: settings.liteMode,
       height: 40,
       color: surfaceColor,
       normalOpacity: settings.controlOpacity,
@@ -2103,6 +2142,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         Expanded(
           child: GlassPanel(
             enabled: glass,
+            liteMode: settings.liteMode,
             margin: const EdgeInsets.all(16),
             color: surfaceColor,
             normalOpacity: controlOpacity,
@@ -2125,10 +2165,12 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             isDark: isDark,
             child: Column(
               children: [
-                _buildToolbar(accentColor, onSurfaceColor, surfaceColor),
+                RepaintBoundary(
+                  child: _buildToolbar(accentColor, onSurfaceColor, surfaceColor),
+                ),
                 AnimatedSize(
-                  duration: AppMotion.normal,
-                  curve: AppMotion.easeOut,
+                  duration: motionDuration(context, AppMotion.normal),
+                  curve: AppMotion.silk,
                   child: _isLoading
                       ? LinearProgressIndicator(
                           minHeight: 2,
@@ -2137,13 +2179,17 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
                       : const SizedBox(width: double.infinity, height: 0),
                 ),
                 Expanded(
-                  child: _buildContentArea(
-                    accentColor,
-                    onSurfaceColor,
-                    surfaceColor,
+                  child: RepaintBoundary(
+                    child: _buildContentArea(
+                      accentColor,
+                      onSurfaceColor,
+                      surfaceColor,
+                    ),
                   ),
                 ),
-                _buildStatusBar(onSurfaceColor, surfaceColor),
+                RepaintBoundary(
+                  child: _buildStatusBar(onSurfaceColor, surfaceColor),
+                ),
               ],
             ),
           ),
@@ -2162,6 +2208,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final glass = settings.liquidGlassEnabled;
     return GlassPanel(
       enabled: glass,
+      liteMode: settings.liteMode,
       width: 60,
       margin: const EdgeInsets.only(left: 16, top: 16, bottom: 16),
       color: surfaceColor,
@@ -2439,8 +2486,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final glass = settings.liquidGlassEnabled;
     final isDark = settings.effectiveDarkMode;
     return AnimatedContainer(
-      duration: AppMotion.normal,
-      curve: AppMotion.easeOut,
+      duration: motionDuration(context, AppMotion.normal),
+      curve: AppMotion.silk,
       height: 44,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
@@ -2491,6 +2538,11 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
               'Ctrl+Shift+L',
               _toggleLiquidGlass,
             ),
+            _buildMenuItem(
+              settings.liteMode ? '关闭轻量模式' : '轻量模式',
+              'Ctrl+Shift+E',
+              _toggleLiteMode,
+            ),
             if (_isDesktopPlatform) ...[
               _buildMenuItem(
                 _isFullScreen ? '退出全屏' : '全屏',
@@ -2527,12 +2579,24 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
           ),
           const Spacer(),
           IconButton(
-            icon: Icon(
-              _settingsService.settings.effectiveDarkMode
-                  ? Icons.dark_mode_outlined
-                  : Icons.light_mode_outlined,
-              size: 18,
-              color: onSurfaceColor.withValues(alpha: 0.8),
+            icon: AnimatedSwitcher(
+              duration: motionDuration(context, AppMotion.fast),
+              transitionBuilder: (child, animation) {
+                return RotationTransition(
+                  turns: Tween<double>(begin: 0.8, end: 1.0).animate(animation),
+                  child: FadeTransition(opacity: animation, child: child),
+                );
+              },
+              child: Icon(
+                _settingsService.settings.effectiveDarkMode
+                    ? Icons.dark_mode_outlined
+                    : Icons.light_mode_outlined,
+                key: ValueKey<bool>(
+                  _settingsService.settings.effectiveDarkMode,
+                ),
+                size: 18,
+                color: onSurfaceColor.withValues(alpha: 0.8),
+              ),
             ),
             onPressed: _toggleTheme,
             tooltip: '切换主题 (Ctrl+Shift+D)',
@@ -2881,8 +2945,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final isDark = settings.effectiveDarkMode;
 
     return AnimatedContainer(
-      duration: AppMotion.normal,
-      curve: AppMotion.easeOut,
+      duration: motionDuration(context, AppMotion.normal),
+      curve: AppMotion.silk,
       height: 28,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       decoration: BoxDecoration(
@@ -2903,8 +2967,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             child: Row(
               children: [
                 AnimatedSwitcher(
-                  duration: AppMotion.fast,
-                  switchInCurve: AppMotion.easeOut,
+                  duration: motionDuration(context, AppMotion.fast),
+                  switchInCurve: AppMotion.silk,
                   switchOutCurve: AppMotion.easeIn,
                   child: Text(
                     _isLoading
@@ -2965,6 +3029,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
                   _buildStatusChip(
                     'C#',
                     const Color(0xFF9C27B0),
+                  ),
+                ],
+                if (settings.liteMode) ...[
+                  const SizedBox(width: 6),
+                  _buildStatusChip(
+                    '轻量',
+                    const Color(0xFF26A69A),
+                    icon: Icons.eco_outlined,
                   ),
                 ],
               ],
@@ -3028,17 +3100,23 @@ class _SidebarActionButtonState extends State<_SidebarActionButton> {
   @override
   Widget build(BuildContext context) {
     final accentColor = widget.accentColor;
+    final reduceMotion = shouldReduceMotion(context);
+    final scale = _hovered && !reduceMotion ? 1.07 : 1.0;
     return Tooltip(
       message: widget.tooltip,
       preferBelow: false,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+        onEnter: (_) {
+          if (!_hovered) setState(() => _hovered = true);
+        },
+        onExit: (_) {
+          if (_hovered) setState(() => _hovered = false);
+        },
         child: AnimatedScale(
-          scale: _hovered ? 1.07 : 1.0,
-          duration: const Duration(milliseconds: 140),
-          curve: Curves.easeOutCubic,
+          scale: scale,
+          duration: motionDuration(context, AppMotion.fast),
+          curve: AppMotion.silk,
           child: Container(
             width: 44,
             height: 44,
@@ -3052,8 +3130,8 @@ class _SidebarActionButtonState extends State<_SidebarActionButton> {
                 hoverColor: Colors.transparent,
                 splashColor: accentColor.withValues(alpha: 0.18),
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
+                  duration: motionDuration(context, AppMotion.fast),
+                  curve: AppMotion.silk,
                   decoration: BoxDecoration(
                     color: widget.active
                         ? accentColor.withValues(alpha: 0.18)

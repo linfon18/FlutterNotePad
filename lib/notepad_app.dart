@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'app_motion.dart';
 import 'settings_service.dart';
 import 'notepad_home.dart';
 
@@ -41,8 +42,9 @@ class _NotePadAppState extends State<NotePadApp> {
     return MaterialApp(
       title: 'FlutterNotePad',
       debugShowCheckedModeBanner: false,
-      themeAnimationDuration: const Duration(milliseconds: 220),
-      themeAnimationCurve: Curves.easeOutCubic,
+      themeAnimationDuration:
+          settings.liteMode ? Duration.zero : AppMotion.normal,
+      themeAnimationCurve: AppMotion.silk,
       theme: _buildTheme(accentColor, isDark),
       home: const NotePadHome(),
     );

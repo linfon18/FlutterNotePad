@@ -182,6 +182,7 @@ void main() {
       expect(settings.syncMarkdownScroll, isTrue);
       expect(settings.useSystemTheme, isFalse);
       expect(settings.liquidGlassEnabled, isFalse);
+      expect(settings.liteMode, isFalse);
       expect(settings.recentFiles, isEmpty);
     });
 
@@ -195,6 +196,18 @@ void main() {
       final json = settings.toJson();
       expect(json['liquidGlassEnabled'], isTrue);
       expect(json['recentFiles'], ['/tmp/a.txt', '/tmp/b.txt']);
+    });
+
+    test('serializes lite mode setting', () {
+      final parsed = AppSettings.fromJson({'liteMode': true});
+      expect(parsed.liteMode, isTrue);
+      expect(parsed.toJson()['liteMode'], isTrue);
+
+      final service = SettingsService();
+      service.setLiteMode(true);
+      expect(service.settings.liteMode, isTrue);
+      service.setLiteMode(false);
+      expect(service.settings.liteMode, isFalse);
     });
 
     test('recent files dedupe, limit and clear', () {
@@ -273,6 +286,59 @@ void main() {
       );
       expect(find.byType(BackdropFilter), findsOneWidget);
       expect(find.text('panel'), findsOneWidget);
+    });
+
+    testWidgets('lite mode skips BackdropFilter and gradients only',
+        (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: GlassPanel(
+              enabled: true,
+              liteMode: true,
+              color: Colors.black,
+              borderRadius: BorderRadius.all(Radius.circular(12)),
+              child: Text('panel'),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropFilter), findsNothing);
+      expect(find.text('panel'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('groups backdrop filters when inside BackdropGroup',
+        (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: BackdropGroup(
+              child: Column(
+                children: const [
+                  GlassPanel(
+                    enabled: true,
+                    color: Colors.black,
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                    child: Text('a'),
+                  ),
+                  GlassPanel(
+                    enabled: true,
+                    color: Colors.black,
+                    borderRadius: BorderRadius.all(Radius.circular(12)),
+                    child: Text('b'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(find.byType(BackdropGroup), findsOneWidget);
+      expect(find.byType(BackdropFilter), findsNWidgets(2));
+      expect(find.text('a'), findsOneWidget);
+      expect(find.text('b'), findsOneWidget);
+      expect(tester.takeException(), isNull);
     });
   });
 

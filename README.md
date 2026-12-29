@@ -25,9 +25,11 @@
 ## ✨ 功能特性
 
 - 📝 **跨平台文本编辑** - 支持 Windows、macOS、Linux、Android 和 Web
+- 🪶 **轻量便携模式** - 设置面板或 `Ctrl/Cmd + Shift + E` 一键开关：关闭玻璃模糊、悬停缩放和过渡动画，降低背景图解码分辨率，适合低配设备与省电场景
+- 🚀 **便携体积优化** - 移除未使用依赖与空资源；Android 启用 R8 压缩、资源裁剪、按 ABI 拆包与 Dart 混淆，安装包更小、启动更快
 - 🔧 **稳定性与性能深挖** - 高频设置写入串行化、光标行列增量计算、JSON 高亮缓存、C# 跨行注释/逐字字符串高亮、启动背景图加载修复、Dart 类生成标识符与转义修复
-- ✨ **丝滑动画体系** - 统一缓动曲线、淡入缩放弹窗、按钮悬停微缩放、加载/状态/主题平滑过渡
-- 🧊 **液态玻璃材质（可选）** - 默认关闭；开启后标题栏、侧边栏与编辑器采用背景模糊、半透明渐变与高光描边
+- ✨ **丝滑动画体系** - 德芙丝滑曲线、淡入缩放弹窗、按钮悬停微缩放、主题图标旋转过渡；轻量模式或系统「减少动效」时自动降级为瞬时切换
+- 🧊 **液态玻璃材质（可选）** - 默认关闭；开启后标题栏、侧边栏与编辑器采用背景模糊、半透明渐变与高光描边；支持 `BackdropGroup` 共享采样、滤镜缓存、平台自适应模糊半径与重绘隔离
 - 📚 **最近打开记录** - 保存最近 10 个文件，支持快速打开、移除单条或清空历史
 - 📈 **文档统计** - 行数、字符数、单词数、段落数与预计阅读时间
 - ⚡ **深度性能与内存优化** - 预览按需保留、高亮缓存自动释放、背景图缓存回收、超大高亮自动降级、大文件异步解码
@@ -66,6 +68,7 @@
 | `Ctrl/Cmd + Shift + M` | 切换 Markdown 分屏同步预览 |
 | `Ctrl/Cmd + Shift + D` | 切换深色/浅色主题 |
 | `Ctrl/Cmd + Shift + L` | 切换液态玻璃效果（默认关闭） |
+| `Ctrl/Cmd + Shift + E` | 切换轻量模式（省电 / 低配设备） |
 | `F5` | 重新加载当前文件 |
 | `F11` | 切换全屏 |
 | `Tab` / `Shift + Tab` | 缩进 / 取消缩进 |
@@ -79,7 +82,7 @@
 | 平台 | 下载 | 说明 |
 |------|------|------|
 | Windows | `FlutterNotePad-Windows-x64.zip` | 解压后运行 `notepad.exe` |
-| Android | `app-release.apk` / `app-release.aab` | 安装 APK 或从应用商店下载 |
+| Android | `app-arm64-v8a-release.apk` / `app-armeabi-v7a-release.apk` / `app-x86_64-release.apk` / `app-release.aab` | 按设备架构选择拆分 APK（arm64 推荐），应用商店分发使用 AAB |
 | Linux | `FlutterNotePad-Linux-x64.tar.gz` | 解压后运行 `flutter_notepad` |
 | macOS | `FlutterNotePad-macOS.zip` | 解压后运行 `.app` |
 | Web | `FlutterNotePad-Web.zip` | 部署到 Web 服务器或本地打开 |
@@ -109,8 +112,8 @@ flutter run
 
 # 构建发布版本
 flutter build windows --release    # Windows
-flutter build apk --release        # Android APK
-flutter build appbundle --release  # Android AppBundle
+flutter build apk --release --split-per-abi --obfuscate --split-debug-info=build/symbols     # Android 拆分 APK
+flutter build appbundle --release --obfuscate --split-debug-info=build/symbols               # Android AppBundle
 flutter build linux --release      # Linux
 flutter build macos --release      # macOS
 flutter build web --release        # Web
@@ -125,12 +128,14 @@ flutter build web --release        # Web
 - [flutter_markdown](https://pub.dev/packages/flutter_markdown) - Markdown 渲染
 - [shared_preferences](https://pub.dev/packages/shared_preferences) - 本地存储
 
-### 最新版本 v1.0.4
+### 最新版本 v1.0.5
 
-- 稳定性修复：启动时正确恢复照片背景、最近文件打开异常保护、重载文件加载状态与竞态处理、JSON 预览格式化/压缩后实时刷新
-- 性能深挖：设置写入串行化并立即刷新 UI、光标行列增量计算（大文本延迟计算）、C#/日志/JSON 高亮样式缓存与跨行状态支持、JSON 高亮结果缓存、C# 文本跨度合并
-- 代码质量：修复 Dart 类生成非法标识符/未转义键名/错误 `data[...]` 语法，清理弃用属性与 lint 提示
-- 测试增强：新增多行注释、逐字字符串、JSON 高亮缓存、Dart 类生成边界用例
+- 轻量便携：新增轻量模式（设置面板 / `Ctrl/Cmd + Shift + E`），状态栏显示「轻量」标记；关闭玻璃模糊、阴影、悬停缩放与过渡动画，背景图按 1280 宽度降采样并缓存回收
+- 体积精简：移除未使用的 `cupertino_icons`、`path_provider` 依赖与空资源声明；Android 启用 R8 混淆压缩、资源裁剪、按 ABI 拆分 APK 与 Dart 混淆
+- 性能提升：`BackdropGroup` 共享模糊采样、缓存 `ImageFilter`、平台自适应模糊半径（Web/移动端降采样）、`RepaintBoundary` 隔离标题栏/工具栏/侧边栏/编辑区/状态栏重绘
+- 动画优化：统一德芙丝滑曲线与时长、主题按钮图标旋转淡入切换、转跳行与状态栏切换动画适配轻量模式/系统减少动效
+- 液态玻璃优化：轻量模式下自动切换为无模糊半透明渐变并移除外部阴影，保留高光描边与渐变层次
+- 测试增强：新增轻量模式设置序列化、无模糊玻璃面板、`BackdropGroup` 分组模糊渲染用例
 
 ## 📸 截图
 

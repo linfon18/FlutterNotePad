@@ -147,6 +147,17 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       accentColor,
                       onSurfaceColor,
                     ),
+                    const SizedBox(height: 28),
+                    _buildSectionTitle('性能与便携', accentColor, onSurfaceColor),
+                    const SizedBox(height: 16),
+                    _buildSwitchTile(
+                      '轻量模式（省电 / 低配设备）',
+                      settings.liteMode,
+                      (value) => _settingsService.setLiteMode(value),
+                      accentColor,
+                      onSurfaceColor,
+                      subtitle: '关闭玻璃模糊、悬停缩放与过渡动画，降低内存与 GPU 占用；支持 Ctrl+Shift+E 快捷切换',
+                    ),
                     const SizedBox(height: 24),
                     _buildSectionTitle('界面设置', accentColor, onSurfaceColor),
                     const SizedBox(height: 16),
@@ -167,7 +178,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           _settingsService.setLiquidGlassEnabled(value),
                       accentColor,
                       onSurfaceColor,
-                      subtitle: '半透明磨砂玻璃与高光边框，默认关闭；低性能设备建议保持关闭',
+                      subtitle: '半透明磨砂玻璃与高光边框，默认关闭；开启轻量模式时自动改为无模糊渐变',
                     ),
                     const SizedBox(height: 32),
                     _buildAboutSection(accentColor, onSurfaceColor, isDark),
@@ -431,8 +442,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
       onTap: onTap,
       behavior: HitTestBehavior.opaque,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 180),
-        curve: Curves.easeOutCubic,
+        duration: motionDuration(context, AppMotion.fast),
+        curve: AppMotion.silk,
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
           color: isSelected ? accentColor.withValues(alpha: 0.2) : onSurfaceColor.withValues(alpha: 0.05),
@@ -520,8 +531,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
               return GestureDetector(
                 onTap: () => _settingsService.setAccentColor(color),
                 child: AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
+                  duration: motionDuration(context, AppMotion.fast),
+                  curve: AppMotion.silk,
                   width: 36,
                   height: 36,
                   decoration: BoxDecoration(
@@ -649,8 +660,8 @@ class _SettingsDialogState extends State<SettingsDialog> {
     String? subtitle,
   }) {
     return AnimatedContainer(
-      duration: AppMotion.normal,
-      curve: AppMotion.easeOut,
+      duration: motionDuration(context, AppMotion.normal),
+      curve: AppMotion.silk,
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
         color: value

@@ -18,6 +18,7 @@ class AppSettings {
   double editorFontSize;
   bool syncMarkdownScroll;
   bool liquidGlassEnabled;
+  bool liteMode;
   List<String> recentFiles;
 
   AppSettings({
@@ -33,6 +34,7 @@ class AppSettings {
     this.editorFontSize = 15.0,
     this.syncMarkdownScroll = true,
     this.liquidGlassEnabled = false,
+    this.liteMode = false,
     List<String>? recentFiles,
   }) : recentFiles = recentFiles ?? [];
 
@@ -57,6 +59,7 @@ class AppSettings {
       'editorFontSize': editorFontSize,
       'syncMarkdownScroll': syncMarkdownScroll,
       'liquidGlassEnabled': liquidGlassEnabled,
+      'liteMode': liteMode,
       'recentFiles': recentFiles,
     };
   }
@@ -75,6 +78,7 @@ class AppSettings {
       editorFontSize: (json['editorFontSize'] ?? 15.0).toDouble().clamp(10.0, 32.0).toDouble(),
       syncMarkdownScroll: json['syncMarkdownScroll'] ?? true,
       liquidGlassEnabled: json['liquidGlassEnabled'] ?? false,
+      liteMode: json['liteMode'] ?? false,
       recentFiles: ((json['recentFiles'] as List?) ?? const [])
           .whereType<String>()
           .take(10)
@@ -220,6 +224,11 @@ class SettingsService extends ChangeNotifier with WidgetsBindingObserver {
 
   void setLiquidGlassEnabled(bool value) {
     _settings.liquidGlassEnabled = value;
+    _saveSettings();
+  }
+
+  void setLiteMode(bool value) {
+    _settings.liteMode = value;
     _saveSettings();
   }
 

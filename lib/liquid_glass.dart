@@ -1,10 +1,17 @@
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'app_motion.dart';
 
 /// 液态玻璃材质面板（默认关闭；开启后使用背景模糊 + 半透明渐变 + 高光描边）
-class GlassPanel extends StatelessWidget {
+///
+/// 性能优化：
+/// - 通过 [BackdropGroup] + [BackdropFilter.grouped] 共享模糊采样
+/// - 缓存 [ImageFilter]，避免每次重建创建原生滤镜
+/// - 按平台自适应模糊半径，轻量模式下使用无模糊的半透明渐变
+/// - 子内容包裹 [RepaintBoundary]，避免编辑区重绘触发背景模糊重算
+class GlassPanel extends StatefulWidget {
   final bool enabled;
   final Color color;
   final double normalOpacity;
@@ -18,6 +25,7 @@ class GlassPanel extends StatelessWidget {
   final double? height;
   final double blurSigma;
   final bool isDark;
+  final bool liteMode;
   final Widget? child;
 
   const GlassPanel({
@@ -33,86 +41,141 @@ class GlassPanel extends StatelessWidget {
     this.padding,
     this.width,
     this.height,
-    this.blurSigma = 18,
+    this.blurSigma = 14,
     this.isDark = true,
+    this.liteMode = false,
     this.child,
   });
 
   @override
+  State<GlassPanel> createState() => _GlassPanelState();
+}
+
+class _GlassPanelState extends State<GlassPanel> {
+  ImageFilter? _cachedFilter;
+  double? _cachedSigma;
+
+  double _effectiveSigma() {
+    var sigma = widget.blurSigma;
+    if (kIsWeb) {
+      sigma *= 0.6;
+    } else if (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS) {
+      sigma *= 0.75;
+    }
+    return sigma.clamp(4.0, 24.0).toDouble();
+  }
+
+  ImageFilter _filterFor(double sigma) {
+    if (_cachedFilter == null || _cachedSigma != sigma) {
+      _cachedSigma = sigma;
+      _cachedFilter = ImageFilter.blur(
+        sigmaX: sigma,
+        sigmaY: sigma,
+        tileMode: TileMode.clamp,
+      );
+    }
+    return _cachedFilter!;
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!enabled) {
+    final child = widget.child ?? const SizedBox.shrink();
+
+    if (!widget.enabled) {
       return AnimatedContainer(
-        duration: AppMotion.normal,
-        curve: AppMotion.easeOut,
-        width: width,
-        height: height,
-        margin: margin,
+        duration: motionDuration(context, AppMotion.normal),
+        curve: AppMotion.silk,
+        width: widget.width,
+        height: widget.height,
+        margin: widget.margin,
         decoration: BoxDecoration(
-          color: color.withValues(alpha: normalOpacity),
-          borderRadius: borderRadius,
-          border: border,
-          boxShadow: boxShadow,
+          color: widget.color.withValues(alpha: widget.normalOpacity),
+          borderRadius: widget.borderRadius,
+          border: widget.border,
+          boxShadow: widget.boxShadow,
         ),
         child: ClipRRect(
-          borderRadius: borderRadius,
-          child: padding != null
-              ? Padding(padding: padding!, child: child)
-              : child,
+          borderRadius: widget.borderRadius,
+          child: widget.padding != null
+              ? Padding(
+                  padding: widget.padding!,
+                  child: RepaintBoundary(child: child),
+                )
+              : RepaintBoundary(child: child),
         ),
       );
     }
 
-    final glassAlpha = (normalOpacity * 0.68).clamp(0.45, 0.82).toDouble();
-    final highlight = isDark ? Colors.white : Colors.black;
-    final highlightAlpha = isDark ? 0.05 : 0.025;
+    final glassAlpha =
+        (widget.normalOpacity * 0.68).clamp(0.45, 0.82).toDouble();
+    final highlight = widget.isDark ? Colors.white : Colors.black;
+    final highlightAlpha = widget.isDark ? 0.05 : 0.025;
+    final lite = widget.liteMode;
 
-    return Container(
-      width: width,
-      height: height,
-      margin: margin,
+    Widget content = Container(
+      padding: widget.padding,
       decoration: BoxDecoration(
-        borderRadius: borderRadius,
-        boxShadow: boxShadow ??
-            [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.22),
-                blurRadius: 24,
-                offset: const Offset(0, 10),
-              ),
-            ],
-      ),
-      child: ClipRRect(
-        borderRadius: borderRadius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(
-            sigmaX: blurSigma,
-            sigmaY: blurSigma,
-            tileMode: TileMode.decal,
-          ),
-          child: Container(
-            padding: padding,
-            decoration: BoxDecoration(
-              borderRadius: borderRadius,
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [
-                  color.withValues(
-                    alpha: (glassAlpha + 0.1).clamp(0.0, 1.0).toDouble(),
+        borderRadius: widget.borderRadius,
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: lite
+              ? [
+                  Color.alphaBlend(
+                    highlight.withValues(alpha: highlightAlpha * 1.4),
+                    widget.color.withValues(alpha: glassAlpha + 0.08),
                   ),
-                  color.withValues(alpha: glassAlpha),
+                  widget.color.withValues(alpha: glassAlpha + 0.05),
                   Color.alphaBlend(
                     highlight.withValues(alpha: highlightAlpha),
-                    color.withValues(alpha: glassAlpha),
+                    widget.color.withValues(alpha: glassAlpha),
+                  ),
+                ]
+              : [
+                  widget.color.withValues(
+                    alpha: (glassAlpha + 0.1).clamp(0.0, 1.0).toDouble(),
+                  ),
+                  widget.color.withValues(alpha: glassAlpha),
+                  Color.alphaBlend(
+                    highlight.withValues(alpha: highlightAlpha),
+                    widget.color.withValues(alpha: glassAlpha),
                   ),
                 ],
-                stops: const [0.0, 0.58, 1.0],
-              ),
-              border: glassBorder ?? border,
-            ),
-            child: child,
-          ),
+          stops: const [0.0, 0.58, 1.0],
         ),
+        border: widget.glassBorder ?? widget.border,
+      ),
+      child: RepaintBoundary(child: child),
+    );
+
+    if (!lite) {
+      final filter = _filterFor(_effectiveSigma());
+      content = BackdropGroup.of(context) != null
+          ? BackdropFilter.grouped(filter: filter, child: content)
+          : BackdropFilter(filter: filter, child: content);
+    }
+
+    return Container(
+      width: widget.width,
+      height: widget.height,
+      margin: widget.margin,
+      decoration: BoxDecoration(
+        borderRadius: widget.borderRadius,
+        boxShadow: lite
+            ? const []
+            : widget.boxShadow ??
+                [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.22),
+                    blurRadius: 24,
+                    offset: const Offset(0, 10),
+                  ),
+                ],
+      ),
+      child: ClipRRect(
+        borderRadius: widget.borderRadius,
+        child: content,
       ),
     );
   }
