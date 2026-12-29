@@ -55,13 +55,13 @@ class EncodingDetector {
     // 2. 无 BOM 的 UTF-16 启发式检测
     final utf16Kind = _detectUtf16WithoutBom(bytes);
     if (utf16Kind != null) {
-      return DecodedText(
-        text: _decodeUtf16(
-          bytes,
-          bigEndian: utf16Kind == TextEncodingKind.utf16be,
-        ),
-        encoding: utf16Kind,
+      final utf16Text = _decodeUtf16(
+        bytes,
+        bigEndian: utf16Kind == TextEncodingKind.utf16be,
       );
+      if (!_containsGarbledText(utf16Text)) {
+        return DecodedText(text: utf16Text, encoding: utf16Kind);
+      }
     }
 
     // 3. 尝试 UTF-8 解码并验证
@@ -121,8 +121,13 @@ class EncodingDetector {
             (bytes[0] == 0xFF && bytes[1] == 0xFE))) {
       return false;
     }
-    if (_detectUtf16WithoutBom(bytes) != null) {
-      return false;
+    final utf16Kind = _detectUtf16WithoutBom(bytes);
+    if (utf16Kind != null) {
+      final text = _decodeUtf16(
+        bytes,
+        bigEndian: utf16Kind == TextEncodingKind.utf16be,
+      );
+      if (!_containsGarbledText(text)) return false;
     }
 
     final limit = bytes.length < 8192 ? bytes.length : 8192;
