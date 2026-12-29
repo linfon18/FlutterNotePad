@@ -357,7 +357,7 @@ class _SearchDialogState extends State<SearchDialog> {
                     key: ValueKey<String>(
                       _matches.isEmpty
                           ? 'none'
-                          : '${_currentMatchIndex}/${_matches.length}',
+                          : '$_currentMatchIndex/${_matches.length}',
                     ),
                     style: TextStyle(
                       fontSize: 14,

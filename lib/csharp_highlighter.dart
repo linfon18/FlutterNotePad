@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// C# 语法高亮器
+/// C# 语法高亮器（缓存样式 + 跨行注释/逐字字符串支持）
 class CSharpHighlighter {
-  // C# 关键字
-  static final Set<String> _keywords = {
+  static const Set<String> _keywords = {
     'abstract', 'as', 'base', 'bool', 'break', 'byte', 'case', 'catch',
     'char', 'checked', 'class', 'const', 'continue', 'decimal', 'default',
     'delegate', 'do', 'double', 'else', 'enum', 'event', 'explicit',
@@ -21,8 +20,7 @@ class CSharpHighlighter {
     'remove', 'select', 'set', 'value', 'where', 'yield',
   };
 
-  // C# 类型
-  static final Set<String> _types = {
+  static const Set<String> _types = {
     'object', 'string', 'bool', 'byte', 'sbyte', 'char', 'decimal',
     'double', 'float', 'int', 'uint', 'long', 'ulong', 'short',
     'ushort', 'void', 'DateTime', 'TimeSpan', 'Guid', 'Uri',
@@ -35,12 +33,31 @@ class CSharpHighlighter {
     'Enum', 'Delegate', 'MulticastDelegate',
   };
 
-  // 预处理指令
-  static final Set<String> _preprocessor = {
+  static const Set<String> _preprocessor = {
     '#define', '#undef', '#if', '#elif', '#else', '#endif',
     '#warning', '#error', '#line', '#region', '#endregion',
-    '#pragma', '#nullable', '#pragma warning',
+    '#pragma', '#nullable',
   };
+
+  static const TextStyle _keywordStyle =
+      TextStyle(color: Color(0xFF569CD6), fontWeight: FontWeight.bold);
+  static const TextStyle _typeStyle = TextStyle(color: Color(0xFF4EC9B0));
+  static const TextStyle _stringStyle = TextStyle(color: Color(0xFFCE9178));
+  static const TextStyle _commentStyle =
+      TextStyle(color: Color(0xFF6A9955), fontStyle: FontStyle.italic);
+  static const TextStyle _numberStyle = TextStyle(color: Color(0xFFB5CEA8));
+  static const TextStyle _preprocessorStyle =
+      TextStyle(color: Color(0xFF9B9B9B), fontWeight: FontWeight.bold);
+
+  static const TextStyle _lightKeywordStyle =
+      TextStyle(color: Color(0xFF0000FF), fontWeight: FontWeight.bold);
+  static const TextStyle _lightTypeStyle = TextStyle(color: Color(0xFF267F99));
+  static const TextStyle _lightStringStyle = TextStyle(color: Color(0xFFA31515));
+  static const TextStyle _lightCommentStyle =
+      TextStyle(color: Color(0xFF008000), fontStyle: FontStyle.italic);
+  static const TextStyle _lightNumberStyle = TextStyle(color: Color(0xFF098658));
+  static const TextStyle _lightPreprocessorStyle =
+      TextStyle(color: Color(0xFF808080), fontWeight: FontWeight.bold);
 
   /// 检测文件是否为 C# 文件
   static bool isCSharpFile(String filePath) {
@@ -50,12 +67,14 @@ class CSharpHighlighter {
 
   /// 高亮 C# 代码
   static List<TextSpan> highlight(String text, bool isDark) {
+    if (text.isEmpty) return const [];
     final spans = <TextSpan>[];
     final lines = text.split('\n');
+    final state = _HighlightState();
+    final palette = isDark ? _Palette.dark : _Palette.light;
 
     for (var i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      spans.addAll(_highlightLine(line, isDark));
+      _highlightLine(lines[i], palette, state, spans);
       if (i < lines.length - 1) {
         spans.add(const TextSpan(text: '\n'));
       }
@@ -64,236 +83,336 @@ class CSharpHighlighter {
     return spans;
   }
 
-  static List<TextSpan> _highlightLine(String line, bool isDark) {
-    final spans = <TextSpan>[];
+  static void _highlightLine(
+    String line,
+    _Palette palette,
+    _HighlightState state,
+    List<TextSpan> spans,
+  ) {
+    final length = line.length;
     int i = 0;
 
-    // 定义颜色
-    final keywordColor = isDark ? const Color(0xFF569CD6) : const Color(0xFF0000FF);
-    final typeColor = isDark ? const Color(0xFF4EC9B0) : const Color(0xFF267F99);
-    final stringColor = isDark ? const Color(0xFFCE9178) : const Color(0xFFA31515);
-    final commentColor = isDark ? const Color(0xFF6A9955) : const Color(0xFF008000);
-    final numberColor = isDark ? const Color(0xFFB5CEA8) : const Color(0xFF098658);
-    final preprocessorColor = isDark ? const Color(0xFF9B9B9B) : const Color(0xFF808080);
-    final normalColor = isDark ? const Color(0xFFD4D4D4) : const Color(0xFF000000);
-    final operatorColor = isDark ? const Color(0xFFD4D4D4) : const Color(0xFF000000);
+    // 跨行注释续接
+    if (state.inBlockComment) {
+      final endIndex = line.indexOf('*/');
+      if (endIndex == -1) {
+        spans.add(TextSpan(text: line, style: palette.comment));
+        return;
+      }
+      spans.add(TextSpan(
+        text: line.substring(0, endIndex + 2),
+        style: palette.comment,
+      ));
+      i = endIndex + 2;
+      state.inBlockComment = false;
+    }
 
-    while (i < line.length) {
-      // 跳过空白
-      if (line[i].trim().isEmpty) {
-        int start = i;
-        while (i < line.length && line[i].trim().isEmpty) {
+    // 跨行逐字字符串续接
+    if (state.inVerbatimString) {
+      int start = i;
+      bool closed = false;
+      while (i < length) {
+        final code = line.codeUnitAt(i);
+        if (code == 34) {
+          if (i + 1 < length && line.codeUnitAt(i + 1) == 34) {
+            i += 2;
+            continue;
+          }
+          i++;
+          closed = true;
+          break;
+        }
+        i++;
+      }
+      spans.add(TextSpan(text: line.substring(start, i), style: palette.string));
+      if (!closed) return;
+      state.inVerbatimString = false;
+    }
+
+    bool seenToken = false;
+
+    while (i < length) {
+      final code = line.codeUnitAt(i);
+
+      // 空白
+      if (code == 32 || code == 9 || code == 13) {
+        final start = i;
+        i++;
+        while (i < length) {
+          final next = line.codeUnitAt(i);
+          if (next != 32 && next != 9 && next != 13) break;
           i++;
         }
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: normalColor),
-        ));
+        spans.add(TextSpan(text: line.substring(start, i)));
         continue;
       }
 
-      // 单行注释 //
-      if (i < line.length - 1 && line[i] == '/' && line[i + 1] == '/') {
-        spans.add(TextSpan(
-          text: line.substring(i),
-          style: TextStyle(color: commentColor, fontStyle: FontStyle.italic),
-        ));
+      // 单行注释
+      if (code == 47 && i + 1 < length && line.codeUnitAt(i + 1) == 47) {
+        spans.add(TextSpan(text: line.substring(i), style: palette.comment));
         break;
       }
 
-      // 多行注释开始 /*
-      if (i < line.length - 1 && line[i] == '/' && line[i + 1] == '*') {
-        int start = i;
+      // 多行注释开始
+      if (code == 47 && i + 1 < length && line.codeUnitAt(i + 1) == 42) {
+        final start = i;
         i += 2;
-        while (i < line.length - 1 && !(line[i] == '*' && line[i + 1] == '/')) {
-          i++;
+        final endIndex = line.indexOf('*/', i);
+        if (endIndex == -1) {
+          spans.add(TextSpan(text: line.substring(start), style: palette.comment));
+          state.inBlockComment = true;
+          break;
         }
-        if (i < line.length - 1) i += 2;
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: commentColor, fontStyle: FontStyle.italic),
-        ));
+        i = endIndex + 2;
+        spans.add(TextSpan(text: line.substring(start, i), style: palette.comment));
         continue;
       }
 
-      // 字符串 ""
-      if (line[i] == '"') {
-        int start = i;
-        i++;
-        while (i < line.length && line[i] != '"') {
-          if (line[i] == '\\' && i + 1 < line.length) {
-            i += 2;
-          } else {
+      // 逐字字符串 @"..." 以及 $@"..." / @$"..."
+      final isVerbatimPrefix = code == 64 &&
+          i + 1 < length &&
+          line.codeUnitAt(i + 1) == 34;
+      final isInterpolatedVerbatim = i + 2 < length &&
+          ((code == 36 &&
+                  line.codeUnitAt(i + 1) == 64 &&
+                  line.codeUnitAt(i + 2) == 34) ||
+              (code == 64 &&
+                  line.codeUnitAt(i + 1) == 36 &&
+                  line.codeUnitAt(i + 2) == 34));
+      if (isVerbatimPrefix || isInterpolatedVerbatim) {
+        final start = i;
+        i = isInterpolatedVerbatim ? i + 3 : i + 2;
+        bool closed = false;
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (c == 34) {
+            if (i + 1 < length && line.codeUnitAt(i + 1) == 34) {
+              i += 2;
+              continue;
+            }
             i++;
-          }
-        }
-        if (i < line.length) i++;
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: stringColor),
-        ));
-        continue;
-      }
-
-      // 字符 ''
-      if (line[i] == "'") {
-        int start = i;
-        i++;
-        while (i < line.length && line[i] != "'") {
-          if (line[i] == '\\' && i + 1 < line.length) {
-            i += 2;
-          } else {
-            i++;
-          }
-        }
-        if (i < line.length) i++;
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: stringColor),
-        ));
-        continue;
-      }
-
-      // 逐字字符串 @"
-      if (i < line.length - 1 && line[i] == '@' && line[i + 1] == '"') {
-        int start = i;
-        i += 2;
-        while (i < line.length) {
-          if (line[i] == '"' && (i + 1 >= line.length || line[i + 1] != '"')) {
-            i++;
+            closed = true;
             break;
           }
-          if (line[i] == '"' && i + 1 < line.length && line[i + 1] == '"') {
-            i += 2;
-          } else {
-            i++;
-          }
+          i++;
         }
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: stringColor),
-        ));
+        spans.add(TextSpan(text: line.substring(start, i), style: palette.string));
+        if (!closed) {
+          state.inVerbatimString = true;
+          return;
+        }
         continue;
       }
 
-      // 插值字符串 $"
-      if (i < line.length - 1 && line[i] == '\$' && line[i + 1] == '"') {
-        int start = i;
+      // 插值字符串 $"..."
+      if (code == 36 && i + 1 < length && line.codeUnitAt(i + 1) == 34) {
+        final start = i;
         i += 2;
         int braceDepth = 0;
-        while (i < line.length) {
-          if (line[i] == '"' && braceDepth == 0) {
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (c == 34 && braceDepth == 0) {
             i++;
             break;
-          } else if (line[i] == '{') {
+          } else if (c == 123) {
             braceDepth++;
             i++;
-          } else if (line[i] == '}') {
-            braceDepth--;
+          } else if (c == 125) {
+            if (braceDepth > 0) braceDepth--;
             i++;
-          } else if (line[i] == '\\' && i + 1 < line.length) {
+          } else if (c == 92 && i + 1 < length) {
             i += 2;
           } else {
             i++;
           }
         }
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: stringColor),
-        ));
+        spans.add(TextSpan(text: line.substring(start, i), style: palette.string));
         continue;
       }
 
-      // 预处理指令
-      if (line[i] == '#') {
-        int start = i;
-        while (i < line.length && !line[i].trim().isEmpty) {
+      // 普通字符串
+      if (code == 34) {
+        final start = i;
+        i++;
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (c == 92 && i + 1 < length) {
+            i += 2;
+          } else if (c == 34) {
+            i++;
+            break;
+          } else {
+            i++;
+          }
+        }
+        spans.add(TextSpan(text: line.substring(start, i), style: palette.string));
+        continue;
+      }
+
+      // 字符字面量
+      if (code == 39) {
+        final start = i;
+        i++;
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (c == 92 && i + 1 < length) {
+            i += 2;
+          } else if (c == 39) {
+            i++;
+            break;
+          } else {
+            i++;
+          }
+        }
+        spans.add(TextSpan(text: line.substring(start, i), style: palette.string));
+        continue;
+      }
+
+      // 预处理指令（仅行首）
+      if (code == 35 && !seenToken) {
+        final start = i;
+        i++;
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (c == 32 || c == 9 || c == 13) break;
           i++;
         }
-        final directive = line.substring(start, i).trim();
-        final isPreprocessor = _preprocessor.any((p) => directive.startsWith(p));
+        final directive = line.substring(start, i);
+        final isPreprocessor =
+            _preprocessor.any((p) => directive == p || directive.startsWith('$p '));
         spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(
-            color: isPreprocessor ? preprocessorColor : normalColor,
-            fontWeight: isPreprocessor ? FontWeight.bold : FontWeight.normal,
-          ),
+          text: directive,
+          style: isPreprocessor ? palette.preprocessor : null,
         ));
+        seenToken = true;
         continue;
       }
 
       // 数字
-      if (_isDigit(line[i]) || (line[i] == '.' && i + 1 < line.length && _isDigit(line[i + 1]))) {
-        int start = i;
-        bool hasDot = line[i] == '.';
+      if (_isDigitCode(code) ||
+          (code == 46 &&
+              i + 1 < length &&
+              _isDigitCode(line.codeUnitAt(i + 1)))) {
+        final start = i;
+        bool hasDot = code == 46;
         i++;
-        while (i < line.length && (_isDigit(line[i]) || line[i] == '.' || line[i] == 'f' || line[i] == 'F' || line[i] == 'd' || line[i] == 'D' || line[i] == 'm' || line[i] == 'M' || line[i] == 'l' || line[i] == 'L' || line[i] == 'u' || line[i] == 'U')) {
-          if (line[i] == '.') {
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (_isDigitCode(c)) {
+            i++;
+          } else if (c == 46) {
             if (hasDot) break;
             hasDot = true;
+            i++;
+          } else if (c == 102 ||
+              c == 70 ||
+              c == 100 ||
+              c == 68 ||
+              c == 109 ||
+              c == 77 ||
+              c == 108 ||
+              c == 76 ||
+              c == 117 ||
+              c == 85) {
+            i++;
+          } else {
+            break;
           }
-          i++;
         }
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: numberColor),
-        ));
+        spans.add(TextSpan(text: line.substring(start, i), style: palette.number));
+        seenToken = true;
         continue;
       }
 
       // 标识符或关键字
-      if (_isIdentifierStart(line[i])) {
-        int start = i;
+      if (_isIdentifierStartCode(code)) {
+        final start = i;
         i++;
-        while (i < line.length && _isIdentifierPart(line[i])) {
+        while (i < length && _isIdentifierPartCode(line.codeUnitAt(i))) {
           i++;
         }
         final word = line.substring(start, i);
-
-        Color color = normalColor;
-        FontWeight weight = FontWeight.normal;
-
+        TextStyle? style;
         if (_keywords.contains(word)) {
-          color = keywordColor;
-          weight = FontWeight.bold;
+          style = palette.keyword;
         } else if (_types.contains(word)) {
-          color = typeColor;
+          style = palette.type;
         }
-
-        spans.add(TextSpan(
-          text: word,
-          style: TextStyle(color: color, fontWeight: weight),
-        ));
+        spans.add(TextSpan(text: word, style: style));
+        seenToken = true;
         continue;
       }
 
-      // 操作符
-      spans.add(TextSpan(
-        text: line[i],
-        style: TextStyle(color: operatorColor),
-      ));
+      // 普通操作符/标点，连续分组以减少 TextSpan 数量
+      final start = i;
       i++;
+      while (i < length) {
+        final c = line.codeUnitAt(i);
+        if (_isWhitespaceCode(c) ||
+            _isIdentifierStartCode(c) ||
+            _isDigitCode(c) ||
+            c == 34 ||
+            c == 39 ||
+            c == 35 ||
+            c == 36 ||
+            c == 64 ||
+            c == 47) {
+          break;
+        }
+        i++;
+      }
+      spans.add(TextSpan(text: line.substring(start, i)));
+      seenToken = true;
     }
-
-    return spans;
   }
 
-  static bool _isDigit(String char) {
-    return char.codeUnitAt(0) >= 48 && char.codeUnitAt(0) <= 57;
-  }
+  static bool _isWhitespaceCode(int code) => code == 32 || code == 9 || code == 13;
+  static bool _isDigitCode(int code) => code >= 48 && code <= 57;
+  static bool _isIdentifierStartCode(int code) =>
+      (code >= 65 && code <= 90) ||
+      (code >= 97 && code <= 122) ||
+      code == 95;
+  static bool _isIdentifierPartCode(int code) =>
+      _isIdentifierStartCode(code) || _isDigitCode(code);
+}
 
-  static bool _isIdentifierStart(String char) {
-    final code = char.codeUnitAt(0);
-    return (code >= 65 && code <= 90) || // A-Z
-           (code >= 97 && code <= 122) || // a-z
-           code == 95; // _
-  }
+class _HighlightState {
+  bool inBlockComment = false;
+  bool inVerbatimString = false;
+}
 
-  static bool _isIdentifierPart(String char) {
-    final code = char.codeUnitAt(0);
-    return (code >= 65 && code <= 90) || // A-Z
-           (code >= 97 && code <= 122) || // a-z
-           (code >= 48 && code <= 57) || // 0-9
-           code == 95; // _
-  }
+class _Palette {
+  final TextStyle keyword;
+  final TextStyle type;
+  final TextStyle string;
+  final TextStyle comment;
+  final TextStyle number;
+  final TextStyle preprocessor;
+
+  const _Palette({
+    required this.keyword,
+    required this.type,
+    required this.string,
+    required this.comment,
+    required this.number,
+    required this.preprocessor,
+  });
+
+  static const _Palette dark = _Palette(
+    keyword: CSharpHighlighter._keywordStyle,
+    type: CSharpHighlighter._typeStyle,
+    string: CSharpHighlighter._stringStyle,
+    comment: CSharpHighlighter._commentStyle,
+    number: CSharpHighlighter._numberStyle,
+    preprocessor: CSharpHighlighter._preprocessorStyle,
+  );
+
+  static const _Palette light = _Palette(
+    keyword: CSharpHighlighter._lightKeywordStyle,
+    type: CSharpHighlighter._lightTypeStyle,
+    string: CSharpHighlighter._lightStringStyle,
+    comment: CSharpHighlighter._lightCommentStyle,
+    number: CSharpHighlighter._lightNumberStyle,
+    preprocessor: CSharpHighlighter._lightPreprocessorStyle,
+  );
 }

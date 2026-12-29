@@ -185,9 +185,9 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: onSurfaceColor.withOpacity(0.05),
+        color: onSurfaceColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: accentColor.withOpacity(0.2)),
+        border: Border.all(color: accentColor.withValues(alpha: 0.2)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -216,7 +216,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       '版本 $kAppVersion',
                       style: TextStyle(
                         fontSize: 12,
-                        color: onSurfaceColor.withOpacity(0.6),
+                        color: onSurfaceColor.withValues(alpha: 0.6),
                       ),
                     ),
                   ],
@@ -228,7 +228,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: accentColor.withOpacity(0.1),
+              color: accentColor.withValues(alpha: 0.1),
               borderRadius: BorderRadius.circular(8),
             ),
             child: Row(
@@ -256,7 +256,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             '高性能跨平台文本编辑器 · Markdown 同步预览 · 多编码支持',
             style: TextStyle(
               fontSize: 11,
-              color: onSurfaceColor.withOpacity(0.5),
+              color: onSurfaceColor.withValues(alpha: 0.5),
               fontStyle: FontStyle.italic,
             ),
           ),
@@ -324,7 +324,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             Icon(
               Icons.copy_outlined,
               size: 16,
-              color: onSurfaceColor.withOpacity(0.5),
+              color: onSurfaceColor.withValues(alpha: 0.5),
             ),
           ],
         ),
@@ -361,7 +361,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: onSurfaceColor.withOpacity(0.05),
+        color: onSurfaceColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -371,7 +371,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             '选择主题风格',
             style: TextStyle(
               fontSize: 13,
-              color: onSurfaceColor.withOpacity(0.7),
+              color: onSurfaceColor.withValues(alpha: 0.7),
             ),
           ),
           const SizedBox(height: 12),
@@ -435,10 +435,10 @@ class _SettingsDialogState extends State<SettingsDialog> {
         curve: Curves.easeOutCubic,
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
-          color: isSelected ? accentColor.withOpacity(0.2) : onSurfaceColor.withOpacity(0.05),
+          color: isSelected ? accentColor.withValues(alpha: 0.2) : onSurfaceColor.withValues(alpha: 0.05),
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: isSelected ? accentColor : onSurfaceColor.withOpacity(0.1),
+            color: isSelected ? accentColor : onSurfaceColor.withValues(alpha: 0.1),
             width: 1.5,
           ),
         ),
@@ -446,7 +446,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
           children: [
             Icon(
               icon,
-              color: isSelected ? accentColor : onSurfaceColor.withOpacity(0.6),
+              color: isSelected ? accentColor : onSurfaceColor.withValues(alpha: 0.6),
               size: 24,
             ),
             const SizedBox(height: 4),
@@ -454,7 +454,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
               label,
               style: TextStyle(
                 fontSize: 12,
-                color: isSelected ? accentColor : onSurfaceColor.withOpacity(0.6),
+                color: isSelected ? accentColor : onSurfaceColor.withValues(alpha: 0.6),
                 fontWeight: isSelected ? FontWeight.w600 : FontWeight.normal,
               ),
             ),
@@ -489,7 +489,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: onSurfaceColor.withOpacity(0.05),
+        color: onSurfaceColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -502,13 +502,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 '选择主题色',
                 style: TextStyle(
                   fontSize: 13,
-                  color: onSurfaceColor.withOpacity(0.7),
+                  color: onSurfaceColor.withValues(alpha: 0.7),
                 ),
               ),
               Switch(
                 value: _settingsService.settings.enableCustomColor,
                 onChanged: (value) => _settingsService.setEnableCustomColor(value),
-                activeColor: accentColor,
               ),
             ],
           ),
@@ -534,7 +533,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     ),
                     boxShadow: [
                       BoxShadow(
-                        color: color.withOpacity(0.4),
+                        color: color.withValues(alpha: 0.4),
                         blurRadius: 4,
                         offset: const Offset(0, 2),
                       ),
@@ -562,7 +561,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: onSurfaceColor.withOpacity(0.05),
+        color: onSurfaceColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -572,7 +571,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             '照片背景',
             style: TextStyle(
               fontSize: 13,
-              color: onSurfaceColor.withOpacity(0.7),
+              color: onSurfaceColor.withValues(alpha: 0.7),
             ),
           ),
           const SizedBox(height: 12),
@@ -593,15 +592,15 @@ class _SettingsDialogState extends State<SettingsDialog> {
               height: 100,
               width: double.infinity,
               decoration: BoxDecoration(
-                color: onSurfaceColor.withOpacity(0.1),
+                color: onSurfaceColor.withValues(alpha: 0.1),
                 borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: onSurfaceColor.withOpacity(0.2)),
+                border: Border.all(color: onSurfaceColor.withValues(alpha: 0.2)),
               ),
               child: Center(
                 child: Icon(
                   Icons.image,
                   size: 40,
-                  color: onSurfaceColor.withOpacity(0.3),
+                  color: onSurfaceColor.withValues(alpha: 0.3),
                 ),
               ),
             ),
@@ -630,7 +629,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 const SizedBox(width: 8),
                 IconButton(
                   onPressed: () => _settingsService.setPhotoBackground(null),
-                  icon: Icon(Icons.delete, color: Colors.red.withOpacity(0.8)),
+                  icon: Icon(Icons.delete, color: Colors.red.withValues(alpha: 0.8)),
                   tooltip: '删除背景',
                 ),
               ],
@@ -695,7 +694,6 @@ class _SettingsDialogState extends State<SettingsDialog> {
           Switch(
             value: value,
             onChanged: onChanged,
-            activeColor: accentColor,
             thumbColor: WidgetStateProperty.resolveWith((states) {
               if (states.contains(WidgetState.selected)) {
                 return accentColor;
@@ -724,7 +722,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       decoration: BoxDecoration(
-        color: onSurfaceColor.withOpacity(0.05),
+        color: onSurfaceColor.withValues(alpha: 0.05),
         borderRadius: BorderRadius.circular(12),
       ),
       child: Column(
@@ -757,7 +755,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
             divisions: divisions,
             onChanged: onChanged,
             activeColor: accentColor,
-            inactiveColor: onSurfaceColor.withOpacity(0.2),
+            inactiveColor: onSurfaceColor.withValues(alpha: 0.2),
           ),
         ],
       ),

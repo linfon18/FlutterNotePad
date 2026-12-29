@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:flutter_notepad/csharp_highlighter.dart';
 import 'package:flutter_notepad/encoding_detector.dart';
 import 'package:flutter_notepad/json_formatter.dart';
 import 'package:flutter_notepad/liquid_glass.dart';
@@ -97,12 +98,26 @@ void main() {
       expect(JsonFormatter.validate('  '), isNotNull);
     });
 
-    test('generates Dart class', () {
+    test('generates valid Dart class', () {
       final code =
           JsonFormatter.generateDartClass('{"name":"test","age":18}', 'User');
       expect(code, contains('class User'));
-      expect(code, contains('String name;'));
-      expect(code, contains('int age;'));
+      expect(code, contains('String? name;'));
+      expect(code, contains('int? age;'));
+      expect(code, contains("data['name'] = name;"));
+      expect(code, contains("json['name'] as String?"));
+    });
+
+    test('sanitizes Dart identifiers and escapes keys', () {
+      final code = JsonFormatter.generateDartClass(
+        '{"class":"x","user-name":"y","123":1,"it\'s":"v"}',
+        '123 bad',
+      );
+      expect(code, contains('class Class123bad'));
+      expect(code, contains('String? classField;'));
+      expect(code, contains('String? userName;'));
+      expect(code, contains('int? _123;'));
+      expect(code, contains(r"json['it\'s']"));
     });
   });
 
@@ -113,6 +128,27 @@ void main() {
       expect(LogHighlighter.isLogFile('error_2025.txt'), isTrue);
       expect(LogHighlighter.isLogFile('catalog.txt'), isFalse);
       expect(LogHighlighter.isLogFile(''), isFalse);
+    });
+
+    test('highlight preserves all text', () {
+      const source = '2025-01-01 12:00:00 INFO start\nERROR failed\nplain';
+      final spans = LogHighlighter.highlight(source, true);
+      expect(spans.map((s) => s.text ?? '').join(), source);
+    });
+  });
+
+  group('CSharpHighlighter', () {
+    test('supports multiline comments and verbatim strings', () {
+      const source = '/* start\nmiddle\nend */ int x = 1;\n'
+          'var s = @"line1\nline2";\n// comment\nint y = 2;';
+      final spans = CSharpHighlighter.highlight(source, true);
+      expect(spans.map((s) => s.text ?? '').join(), source);
+    });
+
+    test('detects cs and csx files', () {
+      expect(CSharpHighlighter.isCSharpFile('Program.cs'), isTrue);
+      expect(CSharpHighlighter.isCSharpFile('Script.csx'), isTrue);
+      expect(CSharpHighlighter.isCSharpFile('Program.txt'), isFalse);
     });
   });
 
@@ -180,6 +216,30 @@ void main() {
       service.clearRecentFiles();
       expect(service.settings.recentFiles, isEmpty);
     });
+  });
+
+  testWidgets('JsonHighlightWidget renders formatted and invalid JSON',
+      (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: JsonHighlightWidget(jsonText: '{"a":1}', isDark: true),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(JsonHighlightWidget), findsOneWidget);
+    expect(find.textContaining('"a"', findRichText: true), findsWidgets);
+
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: JsonHighlightWidget(jsonText: '{invalid', isDark: true),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.text('{invalid'), findsOneWidget);
   });
 
   group('LiquidGlass', () {

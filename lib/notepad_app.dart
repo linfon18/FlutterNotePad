@@ -58,7 +58,7 @@ class _NotePadAppState extends State<NotePadApp> {
         colorScheme: ColorScheme.dark(
           primary: accentColor,
           onPrimary: onAccentColor,
-          primaryContainer: accentColor.withOpacity(0.25),
+          primaryContainer: accentColor.withValues(alpha: 0.25),
           onPrimaryContainer: accentColor,
           secondary: const Color(0xFFCCC2DC),
           onSecondary: const Color(0xFF332D41),
@@ -66,10 +66,8 @@ class _NotePadAppState extends State<NotePadApp> {
           onSecondaryContainer: const Color(0xFFE8DEF8),
           surface: const Color(0xFF1C1B1F),
           onSurface: const Color(0xFFE6E1E5),
-          surfaceVariant: const Color(0xFF49454F),
+          surfaceContainerHighest: const Color(0xFF49454F),
           onSurfaceVariant: const Color(0xFFCAC4D0),
-          background: const Color(0xFF141218),
-          onBackground: const Color(0xFFE6E1E5),
           outline: const Color(0xFF938F99),
           outlineVariant: const Color(0xFF49454F),
         ),
@@ -84,7 +82,7 @@ class _NotePadAppState extends State<NotePadApp> {
           }),
           trackColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return accentColor.withOpacity(0.3);
+              return accentColor.withValues(alpha: 0.3);
             }
             return const Color(0xFF49454F);
           }),
@@ -93,7 +91,7 @@ class _NotePadAppState extends State<NotePadApp> {
           activeTrackColor: accentColor,
           inactiveTrackColor: const Color(0xFF49454F),
           thumbColor: accentColor,
-          overlayColor: accentColor.withOpacity(0.1),
+          overlayColor: accentColor.withValues(alpha: 0.1),
         ),
         iconTheme: IconThemeData(color: accentColor),
         primaryIconTheme: IconThemeData(color: accentColor),
@@ -105,7 +103,7 @@ class _NotePadAppState extends State<NotePadApp> {
         colorScheme: ColorScheme.light(
           primary: accentColor,
           onPrimary: Colors.white,
-          primaryContainer: accentColor.withOpacity(0.2),
+          primaryContainer: accentColor.withValues(alpha: 0.2),
           onPrimaryContainer: accentColor,
           secondary: const Color(0xFF625B71),
           onSecondary: Colors.white,
@@ -113,10 +111,8 @@ class _NotePadAppState extends State<NotePadApp> {
           onSecondaryContainer: const Color(0xFF1D192B),
           surface: const Color(0xFFFEF7FF),
           onSurface: const Color(0xFF1D1B20),
-          surfaceVariant: const Color(0xFFE7E0EC),
+          surfaceContainerHighest: const Color(0xFFE7E0EC),
           onSurfaceVariant: const Color(0xFF49454F),
-          background: const Color(0xFFFFFBFE),
-          onBackground: const Color(0xFF1D1B20),
           outline: const Color(0xFF79747E),
           outlineVariant: const Color(0xFFCAC4D0),
         ),
@@ -131,7 +127,7 @@ class _NotePadAppState extends State<NotePadApp> {
           }),
           trackColor: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.selected)) {
-              return accentColor.withOpacity(0.3);
+              return accentColor.withValues(alpha: 0.3);
             }
             return const Color(0xFFE7E0EC);
           }),
@@ -140,7 +136,7 @@ class _NotePadAppState extends State<NotePadApp> {
           activeTrackColor: accentColor,
           inactiveTrackColor: const Color(0xFFE7E0EC),
           thumbColor: accentColor,
-          overlayColor: accentColor.withOpacity(0.1),
+          overlayColor: accentColor.withValues(alpha: 0.1),
         ),
         iconTheme: IconThemeData(color: accentColor),
         primaryIconTheme: IconThemeData(color: accentColor),

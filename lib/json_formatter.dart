@@ -106,18 +106,19 @@ class JsonFormatter {
 
     try {
       final dynamic decoded = jsonDecode(jsonText);
+      final safeClassName = _sanitizeClassName(className);
       final buffer = StringBuffer();
-      
-      buffer.writeln('class $className {');
+
+      buffer.writeln('class $safeClassName {');
       _generateDartFields(buffer, decoded, '  ');
       buffer.writeln();
-      
+
       // 生成 fromJson 构造函数
-      buffer.writeln('  $className.fromJson(Map<String, dynamic> json) {');
+      buffer.writeln('  $safeClassName.fromJson(Map<String, dynamic> json) {');
       _generateFromJson(buffer, decoded, '    ');
       buffer.writeln('  }');
       buffer.writeln();
-      
+
       // 生成 toJson 方法
       buffer.writeln('  Map<String, dynamic> toJson() {');
       buffer.writeln('    final Map<String, dynamic> data = <String, dynamic>{};');
@@ -125,37 +126,97 @@ class JsonFormatter {
       buffer.writeln('    return data;');
       buffer.writeln('  }');
       buffer.writeln('}');
-      
+
       return buffer.toString();
     } catch (e) {
       return '// 生成失败: $e';
     }
   }
 
+  static const Set<String> _dartKeywords = {
+    'abstract', 'as', 'assert', 'async', 'await', 'base', 'break', 'case',
+    'catch', 'class', 'const', 'continue', 'covariant', 'default', 'deferred',
+    'do', 'dynamic', 'else', 'enum', 'export', 'extends', 'extension',
+    'external', 'factory', 'false', 'final', 'finally', 'for', 'Function',
+    'get', 'hide', 'if', 'implements', 'import', 'in', 'interface', 'is',
+    'late', 'library', 'mixin', 'new', 'null', 'of', 'on', 'operator', 'part',
+    'required', 'rethrow', 'return', 'sealed', 'set', 'show', 'static',
+    'super', 'switch', 'sync', 'this', 'throw', 'true', 'try', 'type',
+    'typedef', 'var', 'void', 'when', 'while', 'with', 'yield',
+  };
+
+  static String _sanitizeClassName(String name) {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) return 'GeneratedModel';
+    var result = trimmed.replaceAll(RegExp(r'[^a-zA-Z0-9_$]'), '');
+    if (result.isEmpty) result = 'GeneratedModel';
+    if (RegExp(r'^[0-9]').hasMatch(result)) result = 'Class$result';
+    if (_dartKeywords.contains(result)) result = '${result}Model';
+    return result;
+  }
+
   static void _generateDartFields(StringBuffer buffer, dynamic node, String indent) {
     if (node is Map) {
+      final usedNames = <String>{};
       node.forEach((key, value) {
-        final fieldName = _toCamelCase(key.toString());
+        var fieldName = _toCamelCase(key.toString());
+        if (usedNames.contains(fieldName)) {
+          int suffix = 2;
+          while (usedNames.contains('$fieldName$suffix')) {
+            suffix++;
+          }
+          fieldName = '$fieldName$suffix';
+        }
+        usedNames.add(fieldName);
         final type = _getDartType(value);
-        buffer.writeln('$indent$type $fieldName;');
+        if (type == 'dynamic') {
+          buffer.writeln('$indent$type $fieldName;');
+        } else {
+          buffer.writeln('$indent$type? $fieldName;');
+        }
       });
     }
   }
 
   static void _generateFromJson(StringBuffer buffer, dynamic node, String indent) {
     if (node is Map) {
+      final usedNames = <String>{};
       node.forEach((key, value) {
-        final fieldName = _toCamelCase(key.toString());
-        buffer.writeln('$indent$fieldName = json[\'$key\'];');
+        var fieldName = _toCamelCase(key.toString());
+        if (usedNames.contains(fieldName)) {
+          int suffix = 2;
+          while (usedNames.contains('$fieldName$suffix')) {
+            suffix++;
+          }
+          fieldName = '$fieldName$suffix';
+        }
+        usedNames.add(fieldName);
+        final type = _getDartType(value);
+        final escapedKey = _escapeDartString(key.toString());
+        if (type == 'dynamic') {
+          buffer.writeln('$indent$fieldName = json[\'$escapedKey\'];');
+        } else {
+          buffer.writeln('$indent$fieldName = json[\'$escapedKey\'] as $type?;');
+        }
       });
     }
   }
 
   static void _generateToJson(StringBuffer buffer, dynamic node, String indent) {
     if (node is Map) {
+      final usedNames = <String>{};
       node.forEach((key, value) {
-        final fieldName = _toCamelCase(key.toString());
-        buffer.writeln('$indent\'data\'][\'$key\'] = $fieldName;');
+        var fieldName = _toCamelCase(key.toString());
+        if (usedNames.contains(fieldName)) {
+          int suffix = 2;
+          while (usedNames.contains('$fieldName$suffix')) {
+            suffix++;
+          }
+          fieldName = '$fieldName$suffix';
+        }
+        usedNames.add(fieldName);
+        final escapedKey = _escapeDartString(key.toString());
+        buffer.writeln('$indent data[\'$escapedKey\'] = $fieldName;');
       });
     }
   }
@@ -166,23 +227,35 @@ class JsonFormatter {
     if (value is int) return 'int';
     if (value is double) return 'double';
     if (value is String) return 'String';
-    if (value is List) {
-      if (value.isEmpty) return 'List<dynamic>';
-      final itemType = _getDartType(value.first);
-      return 'List<$itemType>';
-    }
+    if (value is List) return 'List<dynamic>';
     if (value is Map) return 'Map<String, dynamic>';
     return 'dynamic';
   }
 
   static String _toCamelCase(String str) {
-    final parts = str.split(RegExp(r'[_-]'));
-    if (parts.length <= 1) return str;
-    
-    return parts.first + parts.skip(1).map((p) {
-      if (p.isEmpty) return '';
-      return p[0].toUpperCase() + p.substring(1);
-    }).join();
+    final cleaned = str.replaceAll(RegExp(r'[^a-zA-Z0-9_$]+'), '_');
+    final parts = cleaned.split(RegExp(r'[_]+')).where((p) => p.isNotEmpty).toList();
+    if (parts.isEmpty) return 'field';
+    String result = parts.first;
+    for (int i = 1; i < parts.length; i++) {
+      final p = parts[i];
+      result += p[0].toUpperCase() + p.substring(1);
+    }
+    result = result.replaceAll(r'$', '');
+    if (result.isEmpty) return 'field';
+    if (RegExp(r'^[0-9]').hasMatch(result)) result = '_$result';
+    if (_dartKeywords.contains(result)) result = '${result}Field';
+    return result;
+  }
+
+  static String _escapeDartString(String value) {
+    return value
+        .replaceAll(r'\', r'\\')
+        .replaceAll("'", r"\'")
+        .replaceAll(r'$', r'\$')
+        .replaceAll('\n', r'\n')
+        .replaceAll('\r', r'\r')
+        .replaceAll('\t', r'\t');
   }
 
   /// 查找 JSON 路径
@@ -250,8 +323,8 @@ class JsonStats {
 - 数组项: $arrayItemCount''';  }
 }
 
-/// JSON 高亮组件
-class JsonHighlightWidget extends StatelessWidget {
+/// JSON 高亮组件（带缓存与性能优化）
+class JsonHighlightWidget extends StatefulWidget {
   final String jsonText;
   final bool isDark;
 
@@ -262,38 +335,83 @@ class JsonHighlightWidget extends StatelessWidget {
   });
 
   @override
+  State<JsonHighlightWidget> createState() => _JsonHighlightWidgetState();
+}
+
+class _JsonHighlightWidgetState extends State<JsonHighlightWidget> {
+  static const TextStyle _darkKeyStyle = TextStyle(color: Color(0xFF9CDCFE));
+  static const TextStyle _lightKeyStyle = TextStyle(color: Color(0xFF0451A5));
+  static const TextStyle _darkStringStyle = TextStyle(color: Color(0xFFCE9178));
+  static const TextStyle _lightStringStyle = TextStyle(color: Color(0xFFA31515));
+  static const TextStyle _darkNumberStyle = TextStyle(color: Color(0xFFB5CEA8));
+  static const TextStyle _lightNumberStyle = TextStyle(color: Color(0xFF098658));
+  static const TextStyle _darkKeywordStyle = TextStyle(
+    color: Color(0xFF569CD6),
+    fontWeight: FontWeight.bold,
+  );
+  static const TextStyle _lightKeywordStyle = TextStyle(
+    color: Color(0xFF0000FF),
+    fontWeight: FontWeight.bold,
+  );
+
+  bool _initialized = false;
+  bool _valid = false;
+  String? _cachedText;
+  bool? _cachedDark;
+  List<TextSpan> _spans = const [];
+
+  void _ensureCache() {
+    if (_initialized &&
+        _cachedText == widget.jsonText &&
+        _cachedDark == widget.isDark) {
+      return;
+    }
+    _initialized = true;
+    _cachedText = widget.jsonText;
+    _cachedDark = widget.isDark;
+    try {
+      final dynamic decoded = jsonDecode(widget.jsonText);
+      final formatted = JsonEncoder.withIndent('  ').convert(decoded);
+      _spans = _highlightJson(formatted, widget.isDark);
+      _valid = true;
+    } catch (_) {
+      _spans = const [];
+      _valid = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    if (!JsonFormatter.isValidJson(jsonText)) {
+    _ensureCache();
+
+    if (!_valid) {
       return Text(
-        jsonText,
+        widget.jsonText,
         style: TextStyle(
           fontFamily: 'Consolas',
           fontSize: 14,
-          color: isDark ? Colors.white : Colors.black,
+          color: widget.isDark ? Colors.white : Colors.black,
         ),
       );
     }
 
-    final formatted = JsonFormatter.format(jsonText);
-    final spans = _highlightJson(formatted);
-
     return SelectableText.rich(
-      TextSpan(children: spans),
-      style: const TextStyle(
+      TextSpan(children: _spans),
+      style: TextStyle(
         fontFamily: 'Consolas',
         fontSize: 14,
         height: 1.5,
+        color: widget.isDark ? Colors.white : Colors.black,
       ),
     );
   }
 
-  List<TextSpan> _highlightJson(String text) {
+  List<TextSpan> _highlightJson(String text, bool isDark) {
     final spans = <TextSpan>[];
     final lines = text.split('\n');
 
     for (int i = 0; i < lines.length; i++) {
-      final line = lines[i];
-      spans.addAll(_highlightLine(line));
+      _highlightLine(lines[i], isDark, spans);
       if (i < lines.length - 1) {
         spans.add(const TextSpan(text: '\n'));
       }
@@ -302,100 +420,98 @@ class JsonHighlightWidget extends StatelessWidget {
     return spans;
   }
 
-  List<TextSpan> _highlightLine(String line) {
-    final spans = <TextSpan>[];
+  void _highlightLine(String line, bool isDark, List<TextSpan> spans) {
+    final length = line.length;
     int i = 0;
 
-    while (i < line.length) {
-      // 跳过前导空白
-      if (line[i] == ' ' || line[i] == '\t') {
-        int start = i;
-        while (i < line.length && (line[i] == ' ' || line[i] == '\t')) {
+    while (i < length) {
+      final code = line.codeUnitAt(i);
+
+      // 跳过空白
+      if (code == 32 || code == 9) {
+        final start = i;
+        i++;
+        while (i < length) {
+          final next = line.codeUnitAt(i);
+          if (next != 32 && next != 9) break;
           i++;
         }
-        spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(color: isDark ? Colors.grey[600] : Colors.grey[400]),
-        ));
+        spans.add(TextSpan(text: line.substring(start, i)));
         continue;
       }
 
       // 字符串
-      if (line[i] == '"') {
-        int start = i;
+      if (code == 34) {
+        final start = i;
         i++;
-        while (i < line.length && line[i] != '"') {
-          if (line[i] == '\\' && i + 1 < line.length) {
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (c == 92 && i + 1 < length) {
             i += 2;
+          } else if (c == 34) {
+            i++;
+            break;
           } else {
             i++;
           }
         }
-        if (i < line.length) i++;
-        
-        final str = line.substring(start, i);
-        // 检查是否是键
-        final isKey = i < line.length && line[i] == ':';
-        
+
+        final isKey = i < length && line.codeUnitAt(i) == 58;
         spans.add(TextSpan(
-          text: str,
-          style: TextStyle(
-            color: isKey 
-                ? (isDark ? const Color(0xFF9CDCFE) : const Color(0xFF0451A5))
-                : (isDark ? const Color(0xFFCE9178) : const Color(0xFFA31515)),
-          ),
+          text: line.substring(start, i),
+          style: isKey
+              ? (isDark ? _darkKeyStyle : _lightKeyStyle)
+              : (isDark ? _darkStringStyle : _lightStringStyle),
         ));
         continue;
       }
 
       // 数字
-      if (_isDigit(line[i]) || (line[i] == '-' && i + 1 < line.length && _isDigit(line[i + 1]))) {
-        int start = i;
+      if (_isDigit(code) ||
+          (code == 45 && i + 1 < length && _isDigit(line.codeUnitAt(i + 1)))) {
+        final start = i;
         i++;
-        while (i < line.length && (_isDigit(line[i]) || line[i] == '.' || line[i] == 'e' || line[i] == 'E' || line[i] == '+' || line[i] == '-')) {
-          i++;
+        while (i < length) {
+          final c = line.codeUnitAt(i);
+          if (_isDigit(c) || c == 46 || c == 101 || c == 69) {
+            i++;
+          } else if ((c == 43 || c == 45) &&
+              i > start &&
+              (line.codeUnitAt(i - 1) == 101 || line.codeUnitAt(i - 1) == 69)) {
+            i++;
+          } else {
+            break;
+          }
         }
         spans.add(TextSpan(
           text: line.substring(start, i),
-          style: TextStyle(
-            color: isDark ? const Color(0xFFB5CEA8) : const Color(0xFF098658),
-          ),
+          style: isDark ? _darkNumberStyle : _lightNumberStyle,
         ));
         continue;
       }
 
-      // 关键字 (true, false, null)
-      if (line.substring(i).startsWith('true') ||
-          line.substring(i).startsWith('false') ||
-          line.substring(i).startsWith('null')) {
-        int start = i;
-        while (i < line.length && line[i].toLowerCase() != line[i].toUpperCase()) {
-          i++;
-        }
+      // 关键字 true / false / null
+      if (line.startsWith('true', i) ||
+          line.startsWith('false', i) ||
+          line.startsWith('null', i)) {
+        final keyword = line.startsWith('false', i)
+            ? 'false'
+            : line.startsWith('true', i)
+                ? 'true'
+                : 'null';
         spans.add(TextSpan(
-          text: line.substring(start, i),
-          style: TextStyle(
-            color: isDark ? const Color(0xFF569CD6) : const Color(0xFF0000FF),
-            fontWeight: FontWeight.bold,
-          ),
+          text: keyword,
+          style: isDark ? _darkKeywordStyle : _lightKeywordStyle,
         ));
+        i += keyword.length;
         continue;
       }
 
       // 其他字符（括号、冒号、逗号等）
-      spans.add(TextSpan(
-        text: line[i],
-        style: TextStyle(
-          color: isDark ? Colors.white : Colors.black,
-        ),
-      ));
+      spans.add(TextSpan(text: line[i]));
       i++;
     }
-
-    return spans;
   }
 
-  bool _isDigit(String char) {
-    return char.codeUnitAt(0) >= 48 && char.codeUnitAt(0) <= 57;
-  }
+  bool _isDigit(int codeUnit) => codeUnit >= 48 && codeUnit <= 57;
 }

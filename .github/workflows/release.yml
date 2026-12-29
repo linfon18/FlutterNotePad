@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version number (e.g., 1.0.3)'
+        description: 'Version number (e.g., 1.0.4)'
         required: true
-        default: '1.0.3'
+        default: '1.0.4'
 
 permissions:
   contents: write
@@ -214,6 +214,7 @@ jobs:
             
             ### 功能特性
             - 📝 跨平台文本编辑器
+            - 🔧 稳定性与性能深挖：高频设置写入串行化、光标行列增量计算、JSON 高亮缓存、C# 跨行注释/逐字字符串高亮、生成 Dart 类标识符与转义修复、启动背景图加载修复
             - ✨ 丝滑动画体系：统一缓动曲线、柔和弹窗过渡、悬停微缩放、状态平滑切换
             - 🧊 液态玻璃材质（可选，默认关闭）：背景模糊、半透明渐变与高光描边
             - 📚 最近打开记录：快速重新打开、移除单条或清空历史

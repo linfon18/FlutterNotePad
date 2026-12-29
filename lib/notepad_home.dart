@@ -72,6 +72,10 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   String _lastText = '';
   Timer? _previewDebounce;
 
+  int _cursorCacheOffset = 0;
+  int _cursorCacheLine = 1;
+  bool _cursorCacheValid = true;
+
   ImageProvider? _backgroundImage;
   String? _backgroundImagePath;
 
@@ -119,6 +123,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     _editorScrollController.addListener(_onEditorScroll);
     _previewScrollController.addListener(_onPreviewScroll);
     _settingsService.addListener(_onSettingsChanged);
+    _refreshBackgroundImageCache();
     _shortcutBindings = _buildShortcuts();
     _focusEditorIfVisible();
   }
@@ -150,7 +155,8 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   void _onControllerChanged() {
     final text = _controller.text;
-    if (text != _lastText) {
+    final textChanged = text != _lastText;
+    if (textChanged) {
       _lastText = text;
       if (!_isModified) {
         setState(() => _isModified = true);
@@ -168,29 +174,58 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
           _previewText.value = _lastText;
         }
         _stats.value = EditorStats.fromText(_lastText);
+        _updateCursorInfo(textChanged: true);
       });
     }
-    _updateCursorInfo();
+    if (textChanged && text.length > 100000) {
+      // 大文本输入时延后到防抖回调统一计算行列，避免每次按键扫描全文
+      _cursorCacheValid = false;
+      return;
+    }
+    _updateCursorInfo(textChanged: textChanged);
   }
 
-  void _updateCursorInfo() {
+  void _updateCursorInfo({bool textChanged = false}) {
     final text = _controller.text;
     final selection = _controller.selection;
     final offset = selection.isValid
         ? selection.extentOffset.clamp(0, text.length).toInt()
         : 0;
 
-    if (text.length <= 200000) {
-      int line = 1;
+    if (text.length > 200000) {
+      // 超大文件避免逐字符扫描，仅显示偏移列
+      _cursorCacheValid = false;
+      _cursorInfo.value = CursorInfo(line: 0, column: offset + 1);
+      return;
+    }
+
+    int line;
+    if (!textChanged && _cursorCacheValid && _cursorCacheOffset <= text.length) {
+      // 仅移动光标时增量计算行号，避免每次从文件头重新扫描
+      line = _cursorCacheLine;
+      if (offset >= _cursorCacheOffset) {
+        for (int i = _cursorCacheOffset; i < offset; i++) {
+          if (text.codeUnitAt(i) == 0x0A) line++;
+        }
+      } else {
+        for (int i = offset; i < _cursorCacheOffset; i++) {
+          if (text.codeUnitAt(i) == 0x0A) line--;
+        }
+      }
+      if (line < 1) line = 1;
+    } else {
+      line = 1;
       for (int i = 0; i < offset; i++) {
         if (text.codeUnitAt(i) == 0x0A) line++;
       }
-      final lastNewline = offset > 0 ? text.lastIndexOf('\n', offset - 1) : -1;
-      _cursorInfo.value = CursorInfo(line: line, column: offset - lastNewline);
-    } else {
-      // 超大文件避免逐字符扫描，仅显示偏移列
-      _cursorInfo.value = CursorInfo(line: 0, column: offset + 1);
     }
+
+    final lastNewline = offset > 0 ? text.lastIndexOf('\n', offset - 1) : -1;
+    final column = offset - lastNewline;
+    _cursorCacheOffset = offset;
+    _cursorCacheLine = line;
+    _cursorCacheValid = true;
+    _cursorInfo.value = CursorInfo(line: line, column: column);
   }
 
   void _setDocumentText(String content) {
@@ -202,6 +237,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     );
     _previewText.value = _isMarkdownFile ? content : '';
     _stats.value = EditorStats.fromText(content);
+    _cursorCacheOffset = 0;
+    _cursorCacheLine = 1;
+    _cursorCacheValid = true;
     _cursorInfo.value = const CursorInfo(line: 1, column: 1);
     _clearHighlightCaches();
   }
@@ -217,15 +255,26 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   void _refreshBackgroundImageCache() {
     final settings = _settingsService.settings;
-    final path =
+    final rawPath =
         settings.enablePhotoBackground ? settings.photoBackgroundPath : null;
-    if (path != _backgroundImagePath) {
-      final oldImage = _backgroundImage;
-      _backgroundImagePath = path;
-      _backgroundImage =
-          (path != null && path.isNotEmpty) ? FileImage(File(path)) : null;
-      oldImage?.evict();
+    String? path = rawPath;
+    if (path != null && path.isEmpty) path = null;
+    if (path == _backgroundImagePath &&
+        (path == null || _backgroundImage != null)) {
+      return;
     }
+    if (path != null && !kIsWeb) {
+      try {
+        if (!File(path).existsSync()) path = null;
+      } catch (_) {
+        path = null;
+      }
+    }
+    final oldImage = _backgroundImage;
+    _backgroundImagePath = path;
+    _backgroundImage =
+        (path != null) ? FileImage(File(path)) : null;
+    oldImage?.evict();
   }
 
   void _onSettingsChanged() {
@@ -439,13 +488,21 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   Future<void> _openRecentFile(String path) async {
     if (path.isEmpty || _isLoading) return;
-    if (!kIsWeb && !(await File(path).exists())) {
-      _settingsService.removeRecentFile(path);
-      if (mounted) _showErrorDialog('无法打开最近文件', '文件不存在或已被移动：\n$path');
-      return;
+    if (!kIsWeb) {
+      bool exists = false;
+      try {
+        exists = await File(path).exists();
+      } catch (_) {
+        exists = false;
+      }
+      if (!exists) {
+        _settingsService.removeRecentFile(path);
+        if (mounted) _showErrorDialog('无法打开最近文件', '文件不存在或已被移动：\n$path');
+        return;
+      }
     }
     if (!await _confirmReplaceCurrent()) return;
-    if (!mounted) return;
+    if (!mounted || _isLoading) return;
     await _loadFile(XFile(path));
   }
 
@@ -663,10 +720,12 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       }
     }
     if (!mounted || generation != _loadGeneration) return;
+    setState(() => _isLoading = true);
     try {
       final file = File(_currentFile);
       if (!await file.exists()) {
         if (mounted && generation == _loadGeneration) {
+          setState(() => _isLoading = false);
           _showErrorDialog('重新加载失败', '文件不存在');
         }
         return;
@@ -674,6 +733,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       final bytes = await file.readAsBytes();
       if (!mounted || generation != _loadGeneration) return;
       if (EncodingDetector.isBinary(bytes)) {
+        setState(() => _isLoading = false);
         _showErrorDialog('重新加载失败', '检测到二进制文件');
         return;
       }
@@ -682,6 +742,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
           : EncodingDetector.decodeWithInfo(bytes);
       if (!mounted || generation != _loadGeneration) return;
       setState(() {
+        _isLoading = false;
         _fileEncoding = decoded.encoding;
         _setDocumentText(decoded.text);
         _isModified = false;
@@ -690,6 +751,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       _showSnack('已重新加载');
     } catch (e) {
       if (mounted && generation == _loadGeneration) {
+        setState(() => _isLoading = false);
         _showErrorDialog('重新加载失败', '$e');
       }
     }
@@ -984,6 +1046,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       text: formatted,
       selection: const TextSelection.collapsed(offset: 0),
     );
+    if (_isJsonPreview && mounted) setState(() {});
     _showSnack('JSON 已格式化');
   }
 
@@ -998,6 +1061,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       text: minified,
       selection: TextSelection.collapsed(offset: minified.length),
     );
+    if (_isJsonPreview && mounted) setState(() {});
     _showSnack('JSON 已压缩');
   }
 

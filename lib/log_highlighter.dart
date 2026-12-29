@@ -1,121 +1,103 @@
 import 'package:flutter/material.dart';
 
 class LogHighlighter {
+  static final RegExp _timestampPattern = RegExp(
+    r'^\d{4}[-/]\d{2}[-/]\d{2}[\sT]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?',
+  );
+
+  static const List<String> _errorPatterns = [
+    'error',
+    'fatal',
+    'critical',
+    'exception',
+    'failed',
+  ];
+  static const List<String> _warnPatterns = ['warn', 'warning'];
+  static const List<String> _infoPatterns = ['info', 'information'];
+  static const List<String> _debugPatterns = ['debug', 'trace'];
+
+  static const TextStyle _darkTimestamp =
+      TextStyle(color: Color(0xFF888888), fontFamily: 'Consolas');
+  static const TextStyle _lightTimestamp =
+      TextStyle(color: Color(0xFF666666), fontFamily: 'Consolas');
+  static const TextStyle _darkNormal =
+      TextStyle(color: Color(0xFFE6E1E5), fontFamily: 'Consolas');
+  static const TextStyle _lightNormal =
+      TextStyle(color: Color(0xFF1D1B20), fontFamily: 'Consolas');
+  static const TextStyle _darkError =
+      TextStyle(color: Color(0xFFFF6B6B), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+  static const TextStyle _lightError =
+      TextStyle(color: Color(0xFFD32F2F), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+  static const TextStyle _darkWarn =
+      TextStyle(color: Color(0xFFFFD93D), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+  static const TextStyle _lightWarn =
+      TextStyle(color: Color(0xFFF9A825), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+  static const TextStyle _darkInfo =
+      TextStyle(color: Color(0xFF6BCB77), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+  static const TextStyle _lightInfo =
+      TextStyle(color: Color(0xFF388E3C), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+  static const TextStyle _darkDebug =
+      TextStyle(color: Color(0xFF4D96FF), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+  static const TextStyle _lightDebug =
+      TextStyle(color: Color(0xFF1976D2), fontFamily: 'Consolas', fontWeight: FontWeight.w600);
+
   static List<TextSpan> highlight(String text, bool isDark) {
+    if (text.isEmpty) return const [];
     final spans = <TextSpan>[];
     final lines = text.split('\n');
-    
+    final normalStyle = isDark ? _darkNormal : _lightNormal;
+    final timestampStyle = isDark ? _darkTimestamp : _lightTimestamp;
+    final errorStyle = isDark ? _darkError : _lightError;
+    final warnStyle = isDark ? _darkWarn : _lightWarn;
+    final infoStyle = isDark ? _darkInfo : _lightInfo;
+    final debugStyle = isDark ? _darkDebug : _lightDebug;
+
     for (var i = 0; i < lines.length; i++) {
       final line = lines[i];
-      spans.addAll(_highlightLine(line, isDark));
+      if (line.isNotEmpty) {
+        final lowerLine = line.toLowerCase();
+        TextStyle lineStyle = normalStyle;
+        if (_containsAny(lowerLine, _errorPatterns)) {
+          lineStyle = errorStyle;
+        } else if (_containsAny(lowerLine, _warnPatterns)) {
+          lineStyle = warnStyle;
+        } else if (_containsAny(lowerLine, _infoPatterns)) {
+          lineStyle = infoStyle;
+        } else if (_containsAny(lowerLine, _debugPatterns)) {
+          lineStyle = debugStyle;
+        }
+
+        final timestampMatch = _timestampPattern.firstMatch(line);
+        if (timestampMatch != null) {
+          spans.add(TextSpan(
+            text: line.substring(0, timestampMatch.end),
+            style: timestampStyle,
+          ));
+          if (timestampMatch.end < line.length) {
+            spans.add(TextSpan(
+              text: line.substring(timestampMatch.end),
+              style: lineStyle,
+            ));
+          }
+        } else {
+          spans.add(TextSpan(text: line, style: lineStyle));
+        }
+      }
       if (i < lines.length - 1) {
         spans.add(const TextSpan(text: '\n'));
       }
     }
-    
+
     return spans;
   }
-  
-  static List<TextSpan> _highlightLine(String line, bool isDark) {
-    final spans = <TextSpan>[];
-    final lowerLine = line.toLowerCase();
-    
-    // 定义颜色
-    final errorColor = isDark ? const Color(0xFFFF6B6B) : const Color(0xFFD32F2F);
-    final warnColor = isDark ? const Color(0xFFFFD93D) : const Color(0xFFF9A825);
-    final infoColor = isDark ? const Color(0xFF6BCB77) : const Color(0xFF388E3C);
-    final debugColor = isDark ? const Color(0xFF4D96FF) : const Color(0xFF1976D2);
-    final timestampColor = isDark ? const Color(0xFF888888) : const Color(0xFF666666);
-    final normalColor = isDark ? const Color(0xFFE6E1E5) : const Color(0xFF1D1B20);
-    
-    // 检查是否是日志级别行
-    final errorPatterns = ['error', 'fatal', 'critical', 'exception', 'failed'];
-    final warnPatterns = ['warn', 'warning'];
-    final infoPatterns = ['info', 'information'];
-    final debugPatterns = ['debug', 'trace'];
-    
-    // 时间戳模式
-    final timestampPattern = RegExp(
-      r'^\d{4}[-/]\d{2}[-/]\d{2}[\sT]\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})?'
-    );
-    
-    // 检查整行是否匹配某种级别
-    Color? lineColor;
-    bool isLevelLine = false;
-    
-    for (final pattern in errorPatterns) {
-      if (lowerLine.contains(pattern)) {
-        lineColor = errorColor;
-        isLevelLine = true;
-        break;
-      }
+
+  static bool _containsAny(String source, List<String> patterns) {
+    for (final pattern in patterns) {
+      if (source.contains(pattern)) return true;
     }
-    
-    if (!isLevelLine) {
-      for (final pattern in warnPatterns) {
-        if (lowerLine.contains(pattern)) {
-          lineColor = warnColor;
-          isLevelLine = true;
-          break;
-        }
-      }
-    }
-    
-    if (!isLevelLine) {
-      for (final pattern in infoPatterns) {
-        if (lowerLine.contains(pattern)) {
-          lineColor = infoColor;
-          isLevelLine = true;
-          break;
-        }
-      }
-    }
-    
-    if (!isLevelLine) {
-      for (final pattern in debugPatterns) {
-        if (lowerLine.contains(pattern)) {
-          lineColor = debugColor;
-          isLevelLine = true;
-          break;
-        }
-      }
-    }
-    
-    // 如果有时间戳，先高亮时间戳
-    final timestampMatch = timestampPattern.firstMatch(line);
-    if (timestampMatch != null) {
-      final timestamp = line.substring(timestampMatch.start, timestampMatch.end);
-      spans.add(TextSpan(
-        text: timestamp,
-        style: TextStyle(color: timestampColor, fontFamily: 'Consolas'),
-      ));
-      
-      final rest = line.substring(timestampMatch.end);
-      if (rest.isNotEmpty) {
-        spans.add(TextSpan(
-          text: rest,
-          style: TextStyle(
-            color: lineColor ?? normalColor,
-            fontFamily: 'Consolas',
-            fontWeight: isLevelLine ? FontWeight.w600 : FontWeight.normal,
-          ),
-        ));
-      }
-    } else {
-      // 整行使用对应颜色
-      spans.add(TextSpan(
-        text: line,
-        style: TextStyle(
-          color: lineColor ?? normalColor,
-          fontFamily: 'Consolas',
-          fontWeight: isLevelLine ? FontWeight.w600 : FontWeight.normal,
-        ),
-      ));
-    }
-    
-    return spans;
+    return false;
   }
-  
+
   static bool isLogFile(String filename) {
     if (filename.isEmpty) return false;
     final name = filename.replaceAll('\\', '/').split('/').last.toLowerCase();
