@@ -2838,13 +2838,23 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
           Expanded(
             child: Row(
               children: [
-                Text(
-                  _isLoading
-                      ? '加载中...'
-                      : (_isModified ? '已修改' : '就绪'),
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: onSurfaceColor.withValues(alpha: 0.7),
+                AnimatedSwitcher(
+                  duration: AppMotion.fast,
+                  switchInCurve: AppMotion.easeOut,
+                  switchOutCurve: AppMotion.easeIn,
+                  child: Text(
+                    _isLoading
+                        ? '加载中...'
+                        : (_isModified ? '已修改' : '就绪'),
+                    key: ValueKey<String>(
+                      _isLoading
+                          ? 'loading'
+                          : (_isModified ? 'modified' : 'ready'),
+                    ),
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: onSurfaceColor.withValues(alpha: 0.7),
+                    ),
                   ),
                 ),
                 if (_currentFile.isNotEmpty) ...[

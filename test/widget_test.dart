@@ -304,4 +304,28 @@ void main() {
     expect(find.textContaining('2 词'), findsOneWidget);
     expect(find.textContaining('UTF-8'), findsOneWidget);
   });
+
+  testWidgets('NotePad app renders correctly with liquid glass enabled',
+      (tester) async {
+    SettingsService().setLiquidGlassEnabled(true);
+    addTearDown(() => SettingsService().setLiquidGlassEnabled(false));
+
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const NotePadApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(BackdropFilter), findsWidgets);
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'glass test');
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('已修改'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }
