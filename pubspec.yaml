@@ -1,7 +1,7 @@
 name: flutter_notepad
 description: "A beautiful cross-platform Notepad by linfon18 @ Loft Games"
 publish_to: 'none'
-version: 1.0.5+7
+version: 1.0.6+8
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -10,6 +10,7 @@ dependencies:
   flutter:
     sdk: flutter
   file_selector: ^1.0.3
+  path_provider: ^2.1.4
   window_manager: ^0.4.3
   shared_preferences: ^2.3.3
   flutter_markdown: ^0.7.4

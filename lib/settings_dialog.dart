@@ -162,6 +162,45 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       onSurfaceColor,
                     ),
                     const SizedBox(height: 28),
+                    _buildSectionTitle('自动保存与历史', accentColor, onSurfaceColor),
+                    const SizedBox(height: 16),
+                    _buildSwitchTile(
+                      '自动保存',
+                      settings.autoSaveEnabled,
+                      (value) => _settingsService.setAutoSaveEnabled(value),
+                      accentColor,
+                      onSurfaceColor,
+                      subtitle: '定时保存已打开的文件；未命名文档与 Web 端自动记录历史快照，关闭/切换文件时自动保存',
+                    ),
+                    if (settings.autoSaveEnabled) ...[
+                      const SizedBox(height: 12),
+                      _buildAutoSaveIntervalTile(accentColor, onSurfaceColor, isDark),
+                    ],
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
+                      decoration: BoxDecoration(
+                        color: onSurfaceColor.withValues(alpha: 0.05),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(Icons.history, size: 18, color: accentColor),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '历史修改：文件菜单 / 侧边栏历史按钮 / Ctrl+Shift+H，自动保留最近 40 个版本',
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.35,
+                                color: onSurfaceColor.withValues(alpha: 0.6),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 28),
                     _buildSectionTitle('性能与便携', accentColor, onSurfaceColor),
                     const SizedBox(height: 16),
                     _buildSwitchTile(
@@ -734,6 +773,56 @@ class _SettingsDialogState extends State<SettingsDialog> {
               }
               return onSurfaceColor.withValues(alpha: 0.5);
             }),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildAutoSaveIntervalTile(
+    Color accentColor,
+    Color onSurfaceColor,
+    bool isDark,
+  ) {
+    final current = _settingsService.settings.autoSaveIntervalSeconds;
+    const options = [15, 30, 60, 300];
+    final value = options.contains(current) ? current : 30;
+    String label(int seconds) =>
+        seconds < 60 ? '$seconds 秒' : '${seconds ~/ 60} 分钟';
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      decoration: BoxDecoration(
+        color: onSurfaceColor.withValues(alpha: 0.05),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '自动保存间隔',
+              style: TextStyle(fontSize: 14, color: onSurfaceColor),
+            ),
+          ),
+          DropdownButton<int>(
+            value: value,
+            underline: const SizedBox.shrink(),
+            borderRadius: BorderRadius.circular(8),
+            dropdownColor:
+                isDark ? const Color(0xFF2B2930) : const Color(0xFFFEF7FF),
+            style: TextStyle(fontSize: 13, color: onSurfaceColor),
+            icon: Icon(Icons.expand_more, size: 18, color: accentColor),
+            items: [
+              for (final seconds in options)
+                DropdownMenuItem<int>(
+                  value: seconds,
+                  child: Text(label(seconds)),
+                ),
+            ],
+            onChanged: (seconds) {
+              if (seconds != null) {
+                _settingsService.setAutoSaveIntervalSeconds(seconds);
+              }
+            },
           ),
         ],
       ),

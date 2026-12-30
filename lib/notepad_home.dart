@@ -11,6 +11,8 @@ import 'app_info.dart';
 import 'app_motion.dart';
 import 'csharp_highlighter.dart';
 import 'encoding_detector.dart';
+import 'history_dialog.dart';
+import 'history_service.dart';
 import 'json_formatter.dart';
 import 'liquid_glass.dart';
 import 'log_highlighter.dart';
@@ -71,6 +73,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   String _lastText = '';
   Timer? _previewDebounce;
+  Timer? _autoSaveTimer;
+  DateTime _lastAutoSaveAt = DateTime.now();
+  bool _autoSaving = false;
 
   int _cursorCacheOffset = 0;
   int _cursorCacheLine = 1;
@@ -125,6 +130,10 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     _settingsService.addListener(_onSettingsChanged);
     _refreshBackgroundImageCache();
     _shortcutBindings = _buildShortcuts();
+    _autoSaveTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _autoSaveTick(),
+    );
     _focusEditorIfVisible();
   }
 
@@ -134,6 +143,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       windowManager.removeListener(this);
     }
     _previewDebounce?.cancel();
+    _autoSaveTimer?.cancel();
     _controller.removeListener(_onControllerChanged);
     _editorScrollController.removeListener(_onEditorScroll);
     _previewScrollController.removeListener(_onPreviewScroll);
@@ -377,6 +387,16 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
 
   Future<bool> _confirmReplaceCurrent() async {
     if (!_isModified) return true;
+    final settings = _settingsService.settings;
+    if (settings.autoSaveEnabled) {
+      if (_currentFile.isNotEmpty && !kIsWeb) {
+        await _autoSaveNow();
+        if (!_isModified) return true;
+      } else if (_controller.text.isNotEmpty) {
+        // 未命名文档在新建/切换前留存一份恢复快照
+        await HistoryService().addSnapshot(_historyKey, _controller.text);
+      }
+    }
     final result = await _showSaveDialog();
     if (result == null) return false;
     if (result) return await _saveFile();
@@ -489,6 +509,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       if (!kIsWeb && file.path.isNotEmpty) {
         _settingsService.addRecentFile(displayPath);
       }
+      unawaited(HistoryService().addSnapshot(_historyKey, decoded.text));
       _focusEditorIfVisible();
     } catch (e) {
       debugPrint('读取文件失败: $e');
@@ -789,6 +810,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     if (_currentFile.isEmpty) {
       return _saveAsFile();
     }
+    final content = _controller.text;
     final bytes = _encodeCurrentText();
     if (bytes == null) return false;
     try {
@@ -797,6 +819,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       if (!mounted) return true;
       setState(() => _isModified = false);
       if (!kIsWeb) _settingsService.addRecentFile(_currentFile);
+      unawaited(HistoryService().addSnapshot(_historyKey, content));
       _showSnack('已保存');
       return true;
     } catch (e) {
@@ -813,6 +836,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         suggestedName: suggestedName,
       );
       if (location == null) return false;
+      final content = _controller.text;
       final bytes = _encodeCurrentText();
       if (bytes == null) return false;
       final file = File(location.path);
@@ -824,6 +848,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         _updateFileTypeState(resetView: true);
       });
       if (!kIsWeb) _settingsService.addRecentFile(location.path);
+      unawaited(HistoryService().addSnapshot(location.path, content));
       _showSnack('已保存');
       return true;
     } catch (e) {
@@ -1518,6 +1543,99 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         : '轻量模式已关闭');
   }
 
+  void _toggleAutoSave() {
+    final target = !_settingsService.settings.autoSaveEnabled;
+    _settingsService.setAutoSaveEnabled(target);
+    final interval = _settingsService.settings.autoSaveIntervalSeconds;
+    if (target) {
+      // 开启后让下一次轮询尽快触发自动保存
+      _lastAutoSaveAt = DateTime.now().subtract(Duration(seconds: interval));
+    } else {
+      _lastAutoSaveAt = DateTime.now();
+    }
+    _showSnack(target ? '自动保存已开启（每 $interval 秒）' : '自动保存已关闭');
+  }
+
+  String get _historyKey => _currentFile.isEmpty ? '<untitled>' : _currentFile;
+
+  String get _historyLabel =>
+      _currentFile.isEmpty ? '未命名文档' : _baseName(_currentFile);
+
+  void _autoSaveTick() {
+    final settings = _settingsService.settings;
+    if (!settings.autoSaveEnabled || !_isModified || _isLoading || _autoSaving) {
+      return;
+    }
+    final interval = Duration(seconds: settings.autoSaveIntervalSeconds);
+    final now = DateTime.now();
+    if (now.difference(_lastAutoSaveAt) < interval) return;
+    _lastAutoSaveAt = now;
+    unawaited(_autoSaveNow());
+  }
+
+  Future<void> _autoSaveNow() async {
+    if (_autoSaving || !_isModified || _isLoading) return;
+    _autoSaving = true;
+    try {
+      final content = _controller.text;
+      final history = HistoryService();
+      if (content.isEmpty) return;
+      if (_currentFile.isEmpty || kIsWeb) {
+        // 未命名文档或 Web 端无法直接写回文件，改为记录历史快照以便恢复
+        final added = await history.addSnapshot(_historyKey, content);
+        if (added && mounted) _showSnack('已自动保存历史快照');
+        return;
+      }
+      final bytes = EncodingDetector.encode(content, _fileEncoding);
+      await File(_currentFile).writeAsBytes(bytes, flush: true);
+      await history.addSnapshot(_historyKey, content);
+      if (!mounted) return;
+      if (content == _controller.text) {
+        setState(() => _isModified = false);
+      }
+      if (!kIsWeb) _settingsService.addRecentFile(_currentFile);
+      _showSnack('已自动保存');
+    } catch (e) {
+      debugPrint('自动保存失败: $e');
+      if (mounted) _showSnack('自动保存失败，请手动保存 (Ctrl+S)');
+    } finally {
+      _autoSaving = false;
+    }
+  }
+
+  Future<void> _showHistory() async {
+    await showSmoothDialog<void>(
+      context: context,
+      builder: (context) => HistoryDialog(
+        documentKey: _historyKey,
+        documentLabel: _historyLabel,
+        currentTextProvider: () => _controller.text,
+        onRestore: _restoreHistoryContent,
+      ),
+    );
+    if (mounted) _focusEditorIfVisible();
+  }
+
+  Future<void> _restoreHistoryContent(String content) async {
+    if (!mounted) return;
+    final current = _controller.text;
+    if (content == current) {
+      _showSnack('当前内容已与该历史版本相同');
+      return;
+    }
+    if (current.isNotEmpty) {
+      // 恢复前先保存当前内容，避免误操作丢失编辑
+      await HistoryService().addSnapshot(_historyKey, current);
+    }
+    if (!mounted) return;
+    setState(() {
+      _setDocumentText(content);
+      _isModified = true;
+    });
+    _showSnack('已恢复历史版本，可继续编辑或保存');
+    _focusEditorIfVisible();
+  }
+
   Future<void> _showDocumentStats() async {
     final text = _controller.text;
     final stats = EditorStats.fromText(text);
@@ -1623,6 +1741,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     bind(LogicalKeyboardKey.keyA, _selectAll);
     bind(LogicalKeyboardKey.keyF, () => _showSearch());
     bind(LogicalKeyboardKey.keyH, () => _showSearch(replace: true));
+    bind(LogicalKeyboardKey.keyH, _showHistory, shift: true);
     bind(LogicalKeyboardKey.keyG, _showGoToLine);
     bind(LogicalKeyboardKey.equal, _zoomIn);
     bind(LogicalKeyboardKey.equal, _zoomIn, shift: true);
@@ -2263,6 +2382,13 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
                     accentColor,
                     onSurfaceColor,
                   ),
+                  _buildSidebarButton(
+                    Icons.history,
+                    '历史修改 (Ctrl+Shift+H)',
+                    _showHistory,
+                    accentColor,
+                    onSurfaceColor,
+                  ),
                   Divider(
                     color: onSurfaceColor.withValues(alpha: 0.2),
                     indent: 12,
@@ -2512,7 +2638,13 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             _buildMenuItem('打开', 'Ctrl+O', _openFile),
             _buildMenuItem('保存', 'Ctrl+S', _saveFile),
             _buildMenuItem('另存为', 'Ctrl+Shift+S', _saveAsFile),
+            _buildMenuItem(
+              settings.autoSaveEnabled ? '关闭自动保存' : '开启自动保存',
+              '',
+              _toggleAutoSave,
+            ),
             const PopupMenuDivider(),
+            _buildMenuItem('历史修改', 'Ctrl+Shift+H', _showHistory),
             _buildMenuItem('最近打开', '', _showRecentFilesDialog),
             _buildMenuItem('重新加载', 'F5', _reloadFile),
           ], onSurfaceColor),

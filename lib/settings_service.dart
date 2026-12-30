@@ -20,6 +20,8 @@ class AppSettings {
   bool syncMarkdownScroll;
   bool liquidGlassEnabled;
   bool liteMode;
+  bool autoSaveEnabled;
+  int autoSaveIntervalSeconds;
   List<String> recentFiles;
 
   AppSettings({
@@ -36,6 +38,8 @@ class AppSettings {
     this.syncMarkdownScroll = true,
     this.liquidGlassEnabled = false,
     this.liteMode = false,
+    this.autoSaveEnabled = true,
+    this.autoSaveIntervalSeconds = 30,
     List<String>? recentFiles,
   }) : recentFiles = recentFiles ?? [];
 
@@ -61,6 +65,8 @@ class AppSettings {
       'syncMarkdownScroll': syncMarkdownScroll,
       'liquidGlassEnabled': liquidGlassEnabled,
       'liteMode': liteMode,
+      'autoSaveEnabled': autoSaveEnabled,
+      'autoSaveIntervalSeconds': autoSaveIntervalSeconds,
       'recentFiles': recentFiles,
     };
   }
@@ -80,6 +86,11 @@ class AppSettings {
       syncMarkdownScroll: json['syncMarkdownScroll'] ?? true,
       liquidGlassEnabled: json['liquidGlassEnabled'] ?? false,
       liteMode: json['liteMode'] ?? false,
+      autoSaveEnabled: json['autoSaveEnabled'] ?? true,
+      autoSaveIntervalSeconds: ((json['autoSaveIntervalSeconds'] ?? 30) as num)
+          .toInt()
+          .clamp(5, 3600)
+          .toInt(),
       recentFiles: ((json['recentFiles'] as List?) ?? const [])
           .whereType<String>()
           .take(10)
@@ -240,6 +251,16 @@ class SettingsService extends ChangeNotifier with WidgetsBindingObserver {
 
   void setLiteMode(bool value) {
     _settings.liteMode = value;
+    _saveSettings();
+  }
+
+  void setAutoSaveEnabled(bool value) {
+    _settings.autoSaveEnabled = value;
+    _saveSettings();
+  }
+
+  void setAutoSaveIntervalSeconds(int seconds) {
+    _settings.autoSaveIntervalSeconds = seconds.clamp(5, 3600).toInt();
     _saveSettings();
   }
 

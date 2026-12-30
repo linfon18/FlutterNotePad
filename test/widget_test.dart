@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -6,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:flutter_notepad/csharp_highlighter.dart';
 import 'package:flutter_notepad/encoding_detector.dart';
+import 'package:flutter_notepad/history_dialog.dart';
+import 'package:flutter_notepad/history_service.dart';
 import 'package:flutter_notepad/json_formatter.dart';
 import 'package:flutter_notepad/liquid_glass.dart';
 import 'package:flutter_notepad/log_highlighter.dart';
@@ -185,6 +188,8 @@ void main() {
       expect(settings.useSystemTheme, isFalse);
       expect(settings.liquidGlassEnabled, isFalse);
       expect(settings.liteMode, isFalse);
+      expect(settings.autoSaveEnabled, isTrue);
+      expect(settings.autoSaveIntervalSeconds, 30);
       expect(settings.recentFiles, isEmpty);
     });
 
@@ -228,6 +233,29 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 20));
     });
 
+    test('serializes auto save settings and clamps interval', () {
+      final defaults = AppSettings.fromJson({});
+      expect(defaults.autoSaveEnabled, isTrue);
+      expect(defaults.autoSaveIntervalSeconds, 30);
+
+      final parsed = AppSettings.fromJson({
+        'autoSaveEnabled': false,
+        'autoSaveIntervalSeconds': 1,
+      });
+      expect(parsed.autoSaveEnabled, isFalse);
+      expect(parsed.autoSaveIntervalSeconds, 5);
+      final json = parsed.toJson();
+      expect(json['autoSaveEnabled'], isFalse);
+      expect(json['autoSaveIntervalSeconds'], 5);
+
+      final service = SettingsService();
+      service.setAutoSaveIntervalSeconds(99999);
+      expect(service.settings.autoSaveIntervalSeconds, 3600);
+      service.setAutoSaveIntervalSeconds(30);
+      service.setAutoSaveEnabled(true);
+      expect(service.settings.autoSaveEnabled, isTrue);
+    });
+
     test('recent files dedupe, limit and clear', () {
       final service = SettingsService();
       service.clearRecentFiles();
@@ -247,6 +275,87 @@ void main() {
       service.clearRecentFiles();
       expect(service.settings.recentFiles, isEmpty);
     });
+  });
+
+  group('HistoryService', () {
+    late Directory tempDir;
+
+    setUp(() async {
+      tempDir = await Directory.systemTemp.createTemp('notepad_history_test');
+      HistoryService().resetForTesting(rootDirectory: tempDir);
+    });
+
+    tearDown(() async {
+      HistoryService().resetForTesting();
+      if (await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+
+    test('saves, dedupes, lists, reads and clears snapshots', () async {
+      final service = HistoryService();
+      expect(await service.addSnapshot('/tmp/a.txt', 'first version'), isTrue);
+      expect(await service.addSnapshot('/tmp/a.txt', 'first version'), isFalse);
+      expect(await service.addSnapshot('/tmp/a.txt', 'second version'), isTrue);
+      final entries = await service.listSnapshots('/tmp/a.txt');
+      expect(entries.length, 2);
+      expect(entries.first.preview, contains('second version'));
+      expect(
+        await service.readSnapshot('/tmp/a.txt', entries.first.id),
+        'second version',
+      );
+      await service.deleteSnapshot('/tmp/a.txt', entries.first.id);
+      expect((await service.listSnapshots('/tmp/a.txt')).length, 1);
+      await service.clearSnapshots('/tmp/a.txt');
+      expect(await service.listSnapshots('/tmp/a.txt'), isEmpty);
+    });
+
+    test('skips empty and oversized snapshots', () async {
+      final service = HistoryService();
+      expect(await service.addSnapshot('/tmp/empty.txt', ''), isFalse);
+      final huge = 'a' * (HistoryService.maxSnapshotBytes + 1);
+      expect(await service.addSnapshot('/tmp/huge.txt', huge), isFalse);
+    });
+
+    test('prunes old snapshots to the max limit', () async {
+      final service = HistoryService();
+      for (int i = 0; i < HistoryService.maxEntriesPerDocument + 3; i++) {
+        await service.addSnapshot('/tmp/prune.txt', 'version $i');
+      }
+      final entries = await service.listSnapshots('/tmp/prune.txt');
+      expect(entries.length, HistoryService.maxEntriesPerDocument);
+      expect(entries.first.preview, contains('version 42'));
+    });
+  });
+
+  testWidgets('HistoryDialog lists snapshots and restores a version',
+      (tester) async {
+    HistoryService().resetForTesting(memory: true);
+    addTearDown(() => HistoryService().resetForTesting());
+    await HistoryService().addSnapshot('/tmp/demo.txt', 'old content');
+    String? restored;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HistoryDialog(
+            documentKey: '/tmp/demo.txt',
+            documentLabel: 'demo.txt',
+            currentTextProvider: () => 'new content',
+            onRestore: (content) async {
+              restored = content;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('历史修改'), findsOneWidget);
+    expect(find.textContaining('old content'), findsOneWidget);
+    await tester.tap(find.byIcon(Icons.restore));
+    await tester.pumpAndSettle();
+    expect(restored, 'old content');
   });
 
   testWidgets('JsonHighlightWidget renders formatted and invalid JSON',
