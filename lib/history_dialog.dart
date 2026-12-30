@@ -383,7 +383,6 @@ class _HistoryDialogState extends State<HistoryDialog> {
     return AlertDialog(
       backgroundColor: surfaceColor,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      scrollable: true,
       title: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
