@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart';
@@ -35,12 +36,24 @@ class _SettingsDialogState extends State<SettingsDialog> {
   }
 
   Future<void> _selectPhotoBackground() async {
+    if (kIsWeb) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Web 端暂不支持照片背景，请使用桌面或移动端'),
+            duration: Duration(milliseconds: 1600),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+      return;
+    }
     const XTypeGroup typeGroup = XTypeGroup(
       label: 'images',
       extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'],
     );
     final XFile? file = await openFile(acceptedTypeGroups: [typeGroup]);
-    
+
     if (file != null) {
       _settingsService.setPhotoBackground(file.path);
     }
@@ -110,6 +123,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                       (value) => _settingsService.setEnablePhotoBackground(value),
                       accentColor,
                       onSurfaceColor,
+                      subtitle: kIsWeb ? 'Web 端暂不支持照片背景，将回退为渐变背景' : null,
                     ),
                     if (settings.enablePhotoBackground) ...[
                       const SizedBox(height: 12),
@@ -568,7 +582,12 @@ class _SettingsDialogState extends State<SettingsDialog> {
 
   Widget _buildPhotoBackgroundSelector(Color accentColor, Color onSurfaceColor) {
     final settings = _settingsService.settings;
-    
+    final backgroundPath = settings.photoBackgroundPath;
+    final hasPreview = !kIsWeb &&
+        backgroundPath != null &&
+        backgroundPath.isNotEmpty &&
+        File(backgroundPath).existsSync();
+
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
@@ -586,14 +605,18 @@ class _SettingsDialogState extends State<SettingsDialog> {
             ),
           ),
           const SizedBox(height: 12),
-          if (settings.photoBackgroundPath != null)
+          if (hasPreview)
             Container(
               height: 100,
               width: double.infinity,
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
                 image: DecorationImage(
-                  image: FileImage(File(settings.photoBackgroundPath!)),
+                  image: ResizeImage(
+                    FileImage(File(backgroundPath!)),
+                    width: 360,
+                    allowUpscaling: false,
+                  ),
                   fit: BoxFit.cover,
                 ),
               ),

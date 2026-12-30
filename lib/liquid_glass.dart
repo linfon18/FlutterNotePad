@@ -78,6 +78,11 @@ class _GlassPanelState extends State<GlassPanel> {
     return _cachedFilter!;
   }
 
+  Widget _clip(Widget child) {
+    if (widget.borderRadius == BorderRadius.zero) return child;
+    return ClipRRect(borderRadius: widget.borderRadius, child: child);
+  }
+
   @override
   Widget build(BuildContext context) {
     final child = widget.child ?? const SizedBox.shrink();
@@ -93,11 +98,10 @@ class _GlassPanelState extends State<GlassPanel> {
           color: widget.color.withValues(alpha: widget.normalOpacity),
           borderRadius: widget.borderRadius,
           border: widget.border,
-          boxShadow: widget.boxShadow,
+          boxShadow: widget.liteMode ? const [] : widget.boxShadow,
         ),
-        child: ClipRRect(
-          borderRadius: widget.borderRadius,
-          child: widget.padding != null
+        child: _clip(
+          widget.padding != null
               ? Padding(
                   padding: widget.padding!,
                   child: RepaintBoundary(child: child),
@@ -173,10 +177,7 @@ class _GlassPanelState extends State<GlassPanel> {
                   ),
                 ],
       ),
-      child: ClipRRect(
-        borderRadius: widget.borderRadius,
-        child: content,
-      ),
+      child: _clip(content),
     );
   }
 }

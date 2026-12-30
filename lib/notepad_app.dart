@@ -12,10 +12,12 @@ class NotePadApp extends StatefulWidget {
 
 class _NotePadAppState extends State<NotePadApp> {
   final SettingsService _settingsService = SettingsService();
+  (int, bool, bool)? _lastThemeKey;
 
   @override
   void initState() {
     super.initState();
+    _lastThemeKey = _themeKey();
     _settingsService.addListener(_onSettingsChanged);
   }
 
@@ -25,7 +27,19 @@ class _NotePadAppState extends State<NotePadApp> {
     super.dispose();
   }
 
+  (int, bool, bool) _themeKey() {
+    final settings = _settingsService.settings;
+    final accentColor = settings.enableCustomColor
+        ? settings.accentColor.toARGB32()
+        : 0xFFD0BCFF;
+    return (accentColor, settings.effectiveDarkMode, settings.liteMode);
+  }
+
   void _onSettingsChanged() {
+    // 仅当主题相关设置变化时重建 MaterialApp，避免滑块/背景等设置触发整树主题重建
+    final key = _themeKey();
+    if (key == _lastThemeKey) return;
+    _lastThemeKey = key;
     if (mounted) {
       setState(() {});
     }

@@ -1946,31 +1946,34 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         : const Color(0xFFD0BCFF);
     final isDark = settings.effectiveDarkMode;
 
+    final glassActive = settings.liquidGlassEnabled && !settings.liteMode;
+    Widget body = AnimatedContainer(
+      duration: motionDuration(context, AppMotion.normal),
+      curve: AppMotion.silk,
+      decoration: _buildBackgroundDecoration(),
+      child: Column(
+        children: [
+          RepaintBoundary(
+            child: _buildTitleBar(accentColor, isDark),
+          ),
+          Expanded(
+            child: RepaintBoundary(
+              child: _buildEditor(accentColor, isDark),
+            ),
+          ),
+        ],
+      ),
+    );
+    // 仅在实际启用模糊玻璃时创建 BackdropGroup，避免非玻璃模式多一层渲染开销
+    if (glassActive) {
+      body = BackdropGroup(child: body);
+    }
+
     return CallbackShortcuts(
       bindings: _shortcutBindings,
       child: Focus(
         autofocus: true,
-        child: Scaffold(
-          body: BackdropGroup(
-            child: AnimatedContainer(
-              duration: motionDuration(context, AppMotion.normal),
-              curve: AppMotion.silk,
-              decoration: _buildBackgroundDecoration(),
-              child: Column(
-                children: [
-                  RepaintBoundary(
-                    child: _buildTitleBar(accentColor, isDark),
-                  ),
-                  Expanded(
-                    child: RepaintBoundary(
-                      child: _buildEditor(accentColor, isDark),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
+        child: Scaffold(body: body),
       ),
     );
   }
@@ -2744,9 +2747,13 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       return Container(
         color: surfaceColor.withValues(alpha: 0.3),
         padding: const EdgeInsets.all(16),
-        child: JsonHighlightWidget(
-          jsonText: _controller.text,
-          isDark: _settingsService.settings.effectiveDarkMode,
+        child: SingleChildScrollView(
+          child: RepaintBoundary(
+            child: JsonHighlightWidget(
+              jsonText: _controller.text,
+              isDark: _settingsService.settings.effectiveDarkMode,
+            ),
+          ),
         ),
       );
     }
@@ -3033,10 +3040,19 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
                 ],
                 if (settings.liteMode) ...[
                   const SizedBox(width: 6),
-                  _buildStatusChip(
-                    '轻量',
-                    const Color(0xFF26A69A),
-                    icon: Icons.eco_outlined,
+                  Tooltip(
+                    message: '轻量模式已开启，点击关闭 (Ctrl+Shift+E)',
+                    child: MouseRegion(
+                      cursor: SystemMouseCursors.click,
+                      child: GestureDetector(
+                        onTap: _toggleLiteMode,
+                        child: _buildStatusChip(
+                          '轻量',
+                          const Color(0xFF26A69A),
+                          icon: Icons.eco_outlined,
+                        ),
+                      ),
+                    ),
                   ),
                 ],
               ],

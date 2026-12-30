@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -95,7 +96,8 @@ class SettingsService extends ChangeNotifier with WidgetsBindingObserver {
   late SharedPreferences _prefs;
   AppSettings _settings = AppSettings();
   bool _initialized = false;
-  Future<void> _saveQueue = Future<void>.value();
+  bool _saving = false;
+  String? _pendingPayload;
 
   AppSettings get settings => _settings;
 
@@ -133,19 +135,28 @@ class SettingsService extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// 立即通知 UI，并串行化持久化写入，避免高频设置变更时旧快照覆盖新状态。
+  /// 立即通知 UI，并合并高频写入：拖动滑块时只保留最新快照，避免磁盘写入堆积。
   void _saveSettings() {
-    final jsonString = jsonEncode(_settings.toJson());
     notifyListeners();
-    final previous = _saveQueue;
-    _saveQueue = () async {
-      await previous;
-      try {
-        await _prefs.setString('app_settings', jsonString);
-      } catch (e) {
-        debugPrint('保存设置失败: $e');
+    _pendingPayload = jsonEncode(_settings.toJson());
+    if (_saving) return;
+    unawaited(_flushSave());
+  }
+
+  Future<void> _flushSave() async {
+    _saving = true;
+    try {
+      while (_pendingPayload != null) {
+        final payload = _pendingPayload!;
+        _pendingPayload = null;
+        await _prefs.setString('app_settings', payload);
       }
-    }();
+    } catch (e) {
+      debugPrint('保存设置失败: $e');
+      _pendingPayload = null;
+    } finally {
+      _saving = false;
+    }
   }
 
   void setEnablePhotoBackground(bool value) {

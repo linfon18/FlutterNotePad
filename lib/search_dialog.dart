@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'app_motion.dart';
 import 'settings_service.dart';
 
 class SearchDialog extends StatefulWidget {
@@ -349,7 +350,9 @@ class _SearchDialogState extends State<SearchDialog> {
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 160),
+                  duration: motionDuration(context, AppMotion.fast),
+                  switchInCurve: AppMotion.silk,
+                  switchOutCurve: AppMotion.easeIn,
                   child: Text(
                     _matches.isEmpty
                         ? '无匹配项'

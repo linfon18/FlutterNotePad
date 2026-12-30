@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -208,6 +210,22 @@ void main() {
       expect(service.settings.liteMode, isTrue);
       service.setLiteMode(false);
       expect(service.settings.liteMode, isFalse);
+    });
+
+    test('coalesces rapid saves and persists the latest value', () async {
+      final service = SettingsService();
+      service.setLiteMode(true);
+      service.setLiteMode(false);
+      service.setLiteMode(true);
+      expect(service.settings.liteMode, isTrue);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('app_settings');
+      expect(raw, isNotNull);
+      final saved = jsonDecode(raw!) as Map<String, dynamic>;
+      expect(saved['liteMode'], isTrue);
+      service.setLiteMode(false);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
     });
 
     test('recent files dedupe, limit and clear', () {
@@ -453,5 +471,31 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('已修改'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('lite mode disables backdrop filters even when glass is enabled',
+      (tester) async {
+    final service = SettingsService();
+    service.setLiquidGlassEnabled(true);
+    service.setLiteMode(true);
+    addTearDown(() {
+      service.setLiteMode(false);
+      service.setLiquidGlassEnabled(false);
+    });
+
+    tester.view.physicalSize = const Size(1400, 900);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    await tester.pumpWidget(const NotePadApp());
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+
+    expect(tester.takeException(), isNull);
+    expect(find.byType(BackdropGroup), findsNothing);
+    expect(find.byType(BackdropFilter), findsNothing);
+    expect(find.text('轻量'), findsOneWidget);
+    expect(find.byType(TextField), findsOneWidget);
   });
 }
