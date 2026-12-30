@@ -2163,13 +2163,6 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
           color: const Color(0xFF49454F).withValues(alpha: 0.5),
         ),
       ),
-      glassBorder: Border(
-        bottom: BorderSide(
-          color: isDark
-              ? Colors.white.withValues(alpha: 0.16)
-              : Colors.black.withValues(alpha: 0.08),
-        ),
-      ),
       boxShadow: const [],
       isDark: isDark,
       child: Row(
@@ -2285,11 +2278,6 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
             border: Border.all(
               color: const Color(0xFF49454F).withValues(alpha: 0.3),
             ),
-            glassBorder: Border.all(
-              color: isDark
-                  ? Colors.white.withValues(alpha: 0.22)
-                  : Colors.black.withValues(alpha: 0.08),
-            ),
             boxShadow: [
               BoxShadow(
                 color: Colors.black.withValues(alpha: glass ? 0.22 : 0.3),
@@ -2351,11 +2339,6 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       borderRadius: BorderRadius.circular(12),
       border: Border.all(
         color: const Color(0xFF49454F).withValues(alpha: 0.3),
-      ),
-      glassBorder: Border.all(
-        color: isDark
-            ? Colors.white.withValues(alpha: 0.22)
-            : Colors.black.withValues(alpha: 0.08),
       ),
       boxShadow: glass
           ? [

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -413,6 +414,39 @@ void main() {
       );
       expect(find.byType(BackdropFilter), findsOneWidget);
       expect(find.text('panel'), findsOneWidget);
+    });
+
+    testWidgets('hover sheen animates and settles', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 320,
+                height: 180,
+                child: GlassPanel(
+                  enabled: true,
+                  color: Colors.black,
+                  borderRadius: BorderRadius.all(Radius.circular(16)),
+                  child: Center(child: Text('glass')),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final gesture =
+          await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await gesture.addPointer(location: Offset.zero);
+      addTearDown(gesture.removePointer);
+      await tester.pump();
+      await gesture.moveTo(tester.getCenter(find.byType(GlassPanel)));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('lite mode skips BackdropFilter and gradients only',
