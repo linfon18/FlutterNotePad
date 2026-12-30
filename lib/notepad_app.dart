@@ -57,7 +57,7 @@ class _NotePadAppState extends State<NotePadApp> {
       title: 'FlutterNotePad',
       debugShowCheckedModeBanner: false,
       themeAnimationDuration:
-          settings.liteMode ? Duration.zero : AppMotion.normal,
+          settings.liteMode ? Duration.zero : AppMotion.fast,
       themeAnimationCurve: AppMotion.silk,
       theme: _buildTheme(accentColor, isDark),
       home: const NotePadHome(),

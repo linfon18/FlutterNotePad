@@ -88,26 +88,36 @@ class _GlassPanelState extends State<GlassPanel> {
     final child = widget.child ?? const SizedBox.shrink();
 
     if (!widget.enabled) {
-      return AnimatedContainer(
+      Widget inner = _clip(
+        widget.padding != null
+            ? Padding(
+                padding: widget.padding!,
+                child: RepaintBoundary(child: child),
+              )
+            : RepaintBoundary(child: child),
+      );
+      inner = AnimatedContainer(
         duration: motionDuration(context, AppMotion.normal),
         curve: AppMotion.silk,
-        width: widget.width,
-        height: widget.height,
-        margin: widget.margin,
         decoration: BoxDecoration(
           color: widget.color.withValues(alpha: widget.normalOpacity),
           borderRadius: widget.borderRadius,
           border: widget.border,
-          boxShadow: widget.liteMode ? const [] : widget.boxShadow,
         ),
-        child: _clip(
-          widget.padding != null
-              ? Padding(
-                  padding: widget.padding!,
-                  child: RepaintBoundary(child: child),
-                )
-              : RepaintBoundary(child: child),
-        ),
+        child: inner,
+      );
+      final shadows = widget.liteMode ? const <BoxShadow>[] : widget.boxShadow;
+      return Container(
+        width: widget.width,
+        height: widget.height,
+        margin: widget.margin,
+        decoration: (shadows == null || shadows.isEmpty)
+            ? null
+            : BoxDecoration(
+                borderRadius: widget.borderRadius,
+                boxShadow: shadows,
+              ),
+        child: inner,
       );
     }
 

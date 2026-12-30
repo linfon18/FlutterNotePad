@@ -1,18 +1,18 @@
 import 'package:flutter/material.dart';
 import 'settings_service.dart';
 
-/// 全局动画参数（线性德芙丝滑缓动）
+/// 全局动画参数（德芙丝滑缓动）
 class AppMotion {
-  static const Duration instant = Duration(milliseconds: 70);
-  static const Duration fast = Duration(milliseconds: 110);
-  static const Duration normal = Duration(milliseconds: 180);
-  static const Duration slow = Duration(milliseconds: 300);
+  static const Duration instant = Duration(milliseconds: 90);
+  static const Duration fast = Duration(milliseconds: 150);
+  static const Duration normal = Duration(milliseconds: 220);
+  static const Duration slow = Duration(milliseconds: 340);
 
-  /// 德芙丝滑曲线：前段迅速响应，后段轻柔收尾
-  static const Curve silk = Cubic(0.22, 1.0, 0.36, 1.0);
+  /// 对称缓入缓出曲线：起步与收尾速度均平滑，避免前段突跳、尾段拖沓的“卡顿感”
+  static const Curve silk = Cubic(0.4, 0.0, 0.2, 1.0);
   static const Curve easeOut = silk;
   static const Curve standard = silk;
-  static const Curve easeIn = Cubic(0.55, 0.0, 1.0, 0.45);
+  static const Curve easeIn = Cubic(0.4, 0.0, 1.0, 1.0);
 }
 
 /// 当前是否应减少动效（轻量模式或系统无障碍设置）

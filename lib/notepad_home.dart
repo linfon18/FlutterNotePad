@@ -24,6 +24,12 @@ import 'settings_service.dart';
 DecodedText _decodeBytesAuto(List<int> bytes) =>
     EncodingDetector.decodeWithInfo(bytes);
 
+List<int> _encodeTextTask(List<Object> args) {
+  final text = args[0] as String;
+  final encoding = TextEncodingKind.values[args[1] as int];
+  return EncodingDetector.encode(text, encoding);
+}
+
 class NotePadHome extends StatefulWidget {
   const NotePadHome({super.key});
 
@@ -791,9 +797,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     }
   }
 
-  List<int>? _encodeCurrentText() {
+  Future<List<int>?> _encodeCurrentText() async {
+    final text = _controller.text;
     try {
-      return EncodingDetector.encode(_controller.text, _fileEncoding);
+      if (text.length > 512 * 1024) {
+        // 大文本编码移出主线程，避免保存时掉帧
+        return await compute(_encodeTextTask, <Object>[text, _fileEncoding.index]);
+      }
+      return EncodingDetector.encode(text, _fileEncoding);
     } catch (e) {
       if (mounted) {
         _showErrorDialog(
@@ -811,13 +822,13 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       return _saveAsFile();
     }
     final content = _controller.text;
-    final bytes = _encodeCurrentText();
+    final bytes = await _encodeCurrentText();
     if (bytes == null) return false;
     try {
       final file = File(_currentFile);
       await file.writeAsBytes(bytes, flush: true);
       if (!mounted) return true;
-      setState(() => _isModified = false);
+      setState(() => _isModified = _controller.text != content);
       if (!kIsWeb) _settingsService.addRecentFile(_currentFile);
       unawaited(HistoryService().addSnapshot(_historyKey, content));
       _showSnack('已保存');
@@ -837,14 +848,14 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       );
       if (location == null) return false;
       final content = _controller.text;
-      final bytes = _encodeCurrentText();
+      final bytes = await _encodeCurrentText();
       if (bytes == null) return false;
       final file = File(location.path);
       await file.writeAsBytes(bytes, flush: true);
       if (!mounted) return true;
       setState(() {
         _currentFile = location.path;
-        _isModified = false;
+        _isModified = _controller.text != content;
         _updateFileTypeState(resetView: true);
       });
       if (!kIsWeb) _settingsService.addRecentFile(location.path);
@@ -1586,7 +1597,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
         if (added && mounted) _showSnack('已自动保存历史快照');
         return;
       }
-      final bytes = EncodingDetector.encode(content, _fileEncoding);
+      final bytes = content.length > 512 * 1024
+          ? await compute(_encodeTextTask, <Object>[content, _fileEncoding.index])
+          : EncodingDetector.encode(content, _fileEncoding);
       await File(_currentFile).writeAsBytes(bytes, flush: true);
       await history.addSnapshot(_historyKey, content);
       if (!mounted) return;

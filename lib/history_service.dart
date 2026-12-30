@@ -33,6 +33,21 @@ class _MemorySnapshot {
   });
 }
 
+String _fnvHashHex(List<int> bytes) {
+  int hash = 0x811c9dc5;
+  for (final byte in bytes) {
+    hash ^= byte;
+    hash = (hash * 0x01000193) & 0xFFFFFFFF;
+  }
+  return hash.toRadixString(16).padLeft(8, '0');
+}
+
+/// 大文本快照编码与哈希放到后台 isolate，避免自动保存时阻塞动画帧
+List<Object> _encodeAndHashSnapshot(String content) {
+  final bytes = utf8.encode(content);
+  return [_fnvHashHex(bytes), bytes];
+}
+
 /// 本地历史版本服务：
 /// - 桌面/移动端按文档存储在应用支持目录的 history 子目录，Web 端使用内存快照
 /// - 相同内容自动去重，每个文档最多保留 [maxEntriesPerDocument] 个版本
@@ -40,6 +55,7 @@ class _MemorySnapshot {
 class HistoryService {
   static const int maxEntriesPerDocument = 40;
   static const int maxSnapshotBytes = 5 * 1024 * 1024;
+  static const int _isolateThreshold = 256 * 1024;
   static const int _previewLength = 120;
   static const int _previewReadBytes = 360;
 
@@ -93,15 +109,6 @@ class HistoryService {
   String _docDirName(String documentKey) {
     int hash = 0x811c9dc5;
     for (final byte in utf8.encode(documentKey)) {
-      hash ^= byte;
-      hash = (hash * 0x01000193) & 0xFFFFFFFF;
-    }
-    return hash.toRadixString(16).padLeft(8, '0');
-  }
-
-  String _contentHash(List<int> bytes) {
-    int hash = 0x811c9dc5;
-    for (final byte in bytes) {
       hash ^= byte;
       hash = (hash * 0x01000193) & 0xFFFFFFFF;
     }
@@ -209,9 +216,19 @@ class HistoryService {
 
   Future<bool> addSnapshot(String documentKey, String content) async {
     if (content.isEmpty) return false;
-    final bytes = utf8.encode(content);
+    // UTF-8 字节数不小于字符串长度，可先快速拒绝明显超限的内容
+    if (content.length > maxSnapshotBytes) return false;
+    final String hash;
+    final List<int> bytes;
+    if (content.length > _isolateThreshold) {
+      final result = await compute(_encodeAndHashSnapshot, content);
+      hash = result[0] as String;
+      bytes = result[1] as List<int>;
+    } else {
+      bytes = utf8.encode(content);
+      hash = _fnvHashHex(bytes);
+    }
     if (bytes.length > maxSnapshotBytes) return false;
-    final hash = _contentHash(bytes);
     final now = DateTime.now();
 
     if (_isMemory) {
