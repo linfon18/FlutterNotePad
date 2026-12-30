@@ -613,7 +613,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                 borderRadius: BorderRadius.circular(8),
                 image: DecorationImage(
                   image: ResizeImage(
-                    FileImage(File(backgroundPath!)),
+                    FileImage(File(backgroundPath)),
                     width: 360,
                     allowUpscaling: false,
                   ),
