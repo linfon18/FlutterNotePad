@@ -225,13 +225,13 @@ class _SettingsDialogState extends State<SettingsDialog> {
                     ),
                     const SizedBox(height: 12),
                     _buildSwitchTile(
-                      '液态玻璃效果（实验性）',
+                      '液态玻璃效果（实时折射）',
                       settings.liquidGlassEnabled,
                       (value) =>
                           _settingsService.setLiquidGlassEnabled(value),
                       accentColor,
                       onSurfaceColor,
-                      subtitle: '半透明磨砂玻璃与高光边框，默认关闭；开启轻量模式时自动改为无模糊渐变',
+                      subtitle: 'GPU 实时折射/色散/高光（Impeller 后端；其他平台自动回退模糊玻璃），默认关闭；轻量模式自动降级',
                     ),
                     const SizedBox(height: 32),
                     _buildAboutSection(accentColor, onSurfaceColor, isDark),
