@@ -4,14 +4,16 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'app_motion.dart';
+import 'glass_backdrop.dart';
 
-/// 加载真实折射着色器（依赖 Impeller 的 ImageFilter.shader）
+/// 加载真实折射着色器（Impeller 走 ImageFilter.shader；Skia 走背景快照画布着色器）
 class LiquidGlassShader {
   static Future<FragmentProgram?>? _loading;
 
   static Future<FragmentProgram?> load() {
-    if (!ImageFilter.isShaderFilterSupported) {
+    if (kIsWeb) {
       return Future<FragmentProgram?>.value(null);
     }
     return _loading ??= _load();
@@ -29,10 +31,12 @@ class LiquidGlassShader {
 
 /// 液态玻璃材质面板（默认关闭；开启后使用背景模糊 + 半透明渐变 + 高光描边）
 ///
-/// 真实折射（Impeller）：
-/// - 通过 [ImageFilter.shader] + [BackdropFilter] 在 GPU 上实时采样背景并做圆角透镜折射
+/// 真实折射（Shader）：
+/// - Impeller：通过 [ImageFilter.shader] + [BackdropFilter] 实时采样背景并做圆角透镜折射
+/// - Skia 等不支持 shader 滤镜的后端：通过 [CustomPaint] 绘制同一 FragmentShader，
+///   采样 [GlassBackdropScope] 提供的背景快照完成实时折射/色散/高光
 /// - 结合 SDF 边缘法线、色散采样与菲涅尔高光，模拟苹果液态玻璃的边缘弯曲与透光质感
-/// - 不支持 shader 滤镜的 Skia/Web 后端自动回退为模糊 + 渐变玻璃
+/// - Web 后端自动回退为模糊 + 渐变玻璃
 ///
 /// 视觉增强（通用）：
 /// - 渐变镜面描边 + 内圈倒角高光，模拟玻璃边缘厚度
@@ -88,6 +92,8 @@ class _GlassPanelState extends State<GlassPanel>
   double? _cachedSigma;
   late final AnimationController _sheenController;
   FragmentShader? _fragmentShader;
+  FragmentShader? _canvasShader;
+  final GlobalKey _surfaceKey = GlobalKey();
   bool _shaderRequested = false;
   bool _shaderFailed = false;
   ImageFilter? _shaderFilter;
@@ -107,47 +113,52 @@ class _GlassPanelState extends State<GlassPanel>
   void dispose() {
     _sheenController.dispose();
     _fragmentShader?.dispose();
+    _canvasShader?.dispose();
     super.dispose();
   }
 
   void _ensureShader() {
-    if (_fragmentShader != null || _shaderRequested) return;
-    if (!widget.enabled || widget.liteMode) return;
-    if (!ImageFilter.isShaderFilterSupported) return;
+    if (_fragmentShader != null ||
+        _canvasShader != null ||
+        _shaderRequested ||
+        _shaderFailed) {
+      return;
+    }
+    if (!widget.enabled || widget.liteMode || kIsWeb) return;
     _shaderRequested = true;
     unawaited(LiquidGlassShader.load().then((program) {
-      if (!mounted || program == null) return;
+      if (!mounted) return;
+      if (program == null) {
+        _shaderFailed = true;
+        return;
+      }
       setState(() {
-        _fragmentShader = program.fragmentShader();
+        _canvasShader = program.fragmentShader();
+        if (ImageFilter.isShaderFilterSupported) {
+          _fragmentShader = program.fragmentShader();
+        }
       });
     }));
   }
 
-  double _cornerRadiusPx() {
-    final r = widget.borderRadius;
-    final values = <double>[
-      r.topLeft.x,
-      r.topLeft.y,
-      r.topRight.x,
-      r.topRight.y,
-      r.bottomLeft.x,
-      r.bottomLeft.y,
-      r.bottomRight.x,
-      r.bottomRight.y,
-    ];
-    return values.reduce(math.max);
-  }
+  double _cornerRadiusPx() => _maxBorderRadius(widget.borderRadius);
 
   ImageFilter _shaderFilterFor(double sigma, double radiusNorm) {
     final shader = _fragmentShader!;
     if (_shaderFilter == null ||
         _shaderFilterSigma != sigma ||
         _shaderFilterRadius != radiusNorm) {
-      // 索引 0/1 为引擎自动注入的 u_size，其后按声明顺序设置自定义 float
-      shader.setFloat(2, radiusNorm);
-      shader.setFloat(3, 1.0);
-      shader.setFloat(4, 1.0);
-      shader.setFloat(5, 1.0);
+      // 声明顺序：u_size(0,1) u_backdropSize(2,3) u_panelOrigin(4,5)
+      // u_radius(6) u_refraction(7) u_chroma(8) u_rim(9) u_useBackdrop(10)
+      shader.setFloat(2, 0.0);
+      shader.setFloat(3, 0.0);
+      shader.setFloat(4, 0.0);
+      shader.setFloat(5, 0.0);
+      shader.setFloat(6, radiusNorm);
+      shader.setFloat(7, 1.0);
+      shader.setFloat(8, 1.0);
+      shader.setFloat(9, 1.0);
+      shader.setFloat(10, 0.0);
       _shaderFilterSigma = sigma;
       _shaderFilterRadius = radiusNorm;
       _shaderFilter = ImageFilter.compose(
@@ -230,11 +241,21 @@ class _GlassPanelState extends State<GlassPanel>
       );
     }
 
-    final glassAlpha =
+    final lite = widget.liteMode;
+    final hasShaderVisual =
+        !lite &&
+        !kIsWeb &&
+        !_shaderFailed &&
+        ((_fragmentShader != null && ImageFilter.isShaderFilterSupported) ||
+            _canvasShader != null);
+    final baseGlassAlpha =
         (widget.normalOpacity * 0.66).clamp(0.48, 0.78).toDouble();
+    // 折射着色器启用时降低染色不透明度，让实时折射背景更明显
+    final glassAlpha = hasShaderVisual
+        ? (baseGlassAlpha * 0.8).clamp(0.36, 0.6).toDouble()
+        : baseGlassAlpha;
     final highlight = widget.isDark ? Colors.white : Colors.black;
     final highlightAlpha = widget.isDark ? 0.05 : 0.025;
-    final lite = widget.liteMode;
 
     Widget content = Container(
       padding: widget.padding,
@@ -309,11 +330,20 @@ class _GlassPanelState extends State<GlassPanel>
 
     Widget glass = glassBody;
     if (!lite) {
-      _ensureShader();
+      final backdropController = GlassBackdropScope.maybeOf(context);
+      if (ImageFilter.isShaderFilterSupported || backdropController != null) {
+        _ensureShader();
+      }
       final sigma = _effectiveSigma();
-      if (_fragmentShader != null &&
+      final useImageFilterShader = _fragmentShader != null &&
           !_shaderFailed &&
-          ImageFilter.isShaderFilterSupported) {
+          ImageFilter.isShaderFilterSupported;
+      final useCanvasShader = !kIsWeb &&
+          _canvasShader != null &&
+          backdropController != null &&
+          backdropController.image != null &&
+          backdropController.backdropBox != null;
+      if (useImageFilterShader) {
         glass = LayoutBuilder(
           builder: (context, constraints) {
             final panelWidth =
@@ -336,6 +366,20 @@ class _GlassPanelState extends State<GlassPanel>
                 ? BackdropFilter.grouped(filter: filter, child: glassBody)
                 : BackdropFilter(filter: filter, child: glassBody);
           },
+        );
+      } else if (useCanvasShader) {
+        glass = KeyedSubtree(
+          key: const ValueKey('glassBackdropShader'),
+          child: CustomPaint(
+            key: _surfaceKey,
+            painter: _GlassBackdropPainter(
+              shader: _canvasShader!,
+              controller: backdropController,
+              panelKey: _surfaceKey,
+              borderRadius: widget.borderRadius,
+            ),
+            child: glassBody,
+          ),
         );
       } else {
         final filter = _filterFor(sigma);
@@ -372,6 +416,82 @@ class _GlassPanelState extends State<GlassPanel>
       );
     }
     return result;
+  }
+}
+
+double _maxBorderRadius(BorderRadius r) {
+  final values = <double>[
+    r.topLeft.x,
+    r.topLeft.y,
+    r.topRight.x,
+    r.topRight.y,
+    r.bottomLeft.x,
+    r.bottomLeft.y,
+    r.bottomRight.x,
+    r.bottomRight.y,
+  ];
+  return values.reduce(math.max);
+}
+
+/// 背景快照着色器层：在 Skia / Impeller 上绘制真实折射玻璃底层
+class _GlassBackdropPainter extends CustomPainter {
+  final FragmentShader shader;
+  final GlassBackdropController controller;
+  final GlobalKey panelKey;
+  final BorderRadius borderRadius;
+
+  _GlassBackdropPainter({
+    required this.shader,
+    required this.controller,
+    required this.panelKey,
+    required this.borderRadius,
+  }) : super(repaint: controller);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty) return;
+    final image = controller.image;
+    final backdropBox = controller.backdropBox;
+    final backdropSize = controller.logicalSize;
+    final panelObject = panelKey.currentContext?.findRenderObject();
+    if (image == null ||
+        backdropBox == null ||
+        backdropSize.isEmpty ||
+        panelObject is! RenderBox ||
+        !panelObject.attached ||
+        !backdropBox.attached) {
+      return;
+    }
+    final origin =
+        panelObject.localToGlobal(Offset.zero) -
+        backdropBox.localToGlobal(Offset.zero);
+    final minSide = math.min(size.width, size.height);
+    final radiusNorm = minSide <= 0.0
+        ? 0.05
+        : (_maxBorderRadius(borderRadius) / minSide)
+            .clamp(0.0, 0.5)
+            .toDouble();
+
+    // 与 liquid_glass.frag 的 uniform 声明顺序保持一致
+    shader.setFloat(0, size.width);
+    shader.setFloat(1, size.height);
+    shader.setFloat(2, backdropSize.width);
+    shader.setFloat(3, backdropSize.height);
+    shader.setFloat(4, origin.dx);
+    shader.setFloat(5, origin.dy);
+    shader.setFloat(6, radiusNorm);
+    shader.setFloat(7, 1.0);
+    shader.setFloat(8, 1.0);
+    shader.setFloat(9, 1.0);
+    shader.setFloat(10, 1.0);
+    shader.setImageSampler(0, image);
+    canvas.drawRect(Offset.zero & size, Paint()..shader = shader);
+  }
+
+  @override
+  bool shouldRepaint(covariant _GlassBackdropPainter oldDelegate) {
+    // 面板位置/尺寸变化时也需要重绘，仅随 Widget 重建触发
+    return true;
   }
 }
 

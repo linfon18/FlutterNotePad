@@ -231,7 +231,7 @@ class _SettingsDialogState extends State<SettingsDialog> {
                           _settingsService.setLiquidGlassEnabled(value),
                       accentColor,
                       onSurfaceColor,
-                      subtitle: 'GPU 实时折射/色散/高光（Impeller 后端；其他平台自动回退模糊玻璃），默认关闭；轻量模式自动降级',
+                      subtitle: 'Shader 实时折射/色散/高光（Impeller 直采背景，Skia 采样背景快照；Web 回退模糊），默认关闭；轻量模式自动降级',
                     ),
                     const SizedBox(height: 32),
                     _buildAboutSection(accentColor, onSurfaceColor, isDark),

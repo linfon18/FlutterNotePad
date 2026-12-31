@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
@@ -11,6 +12,7 @@ import 'app_info.dart';
 import 'app_motion.dart';
 import 'csharp_highlighter.dart';
 import 'encoding_detector.dart';
+import 'glass_backdrop.dart';
 import 'history_dialog.dart';
 import 'history_service.dart';
 import 'json_formatter.dart';
@@ -90,6 +92,13 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
   ImageProvider? _backgroundImage;
   String? _backgroundCacheKey;
 
+  final GlobalKey _glassBackdropKey = GlobalKey();
+  final GlassBackdropController _glassBackdropController =
+      GlassBackdropController();
+  Size? _lastGlassBackdropSize;
+  Timer? _glassBackdropTimer;
+  Timer? _glassBackdropLaterTimer;
+
   List<TextSpan>? _cachedLogSpans;
   String? _cachedLogText;
   bool? _cachedLogDark;
@@ -141,6 +150,7 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       (_) => _autoSaveTick(),
     );
     _focusEditorIfVisible();
+    _scheduleGlassBackdropCapture();
   }
 
   @override
@@ -150,6 +160,9 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     }
     _previewDebounce?.cancel();
     _autoSaveTimer?.cancel();
+    _glassBackdropTimer?.cancel();
+    _glassBackdropLaterTimer?.cancel();
+    _glassBackdropController.dispose();
     _controller.removeListener(_onControllerChanged);
     _editorScrollController.removeListener(_onEditorScroll);
     _previewScrollController.removeListener(_onPreviewScroll);
@@ -310,7 +323,46 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     _refreshBackgroundImageCache();
     if (mounted) {
       setState(() {});
+      _scheduleGlassBackdropCapture(delayed: true);
     }
+  }
+
+  void _scheduleGlassBackdropCapture({bool delayed = false}) {
+    final settings = _settingsService.settings;
+    _glassBackdropTimer?.cancel();
+    _glassBackdropLaterTimer?.cancel();
+    if (!settings.liquidGlassEnabled || settings.liteMode || kIsWeb) {
+      _glassBackdropController.clear();
+      return;
+    }
+    _glassBackdropTimer = Timer(
+      Duration(milliseconds: delayed ? 420 : 80),
+      () {
+        if (mounted) _captureGlassBackdrop();
+      },
+    );
+    // 图像解码、背景动画结束后再补一次快照
+    _glassBackdropLaterTimer = Timer(const Duration(milliseconds: 1400), () {
+      if (mounted) _captureGlassBackdrop();
+    });
+  }
+
+  void _captureGlassBackdrop() {
+    final settings = _settingsService.settings;
+    if (!settings.liquidGlassEnabled || settings.liteMode || kIsWeb) return;
+    final boundary = _glassBackdropKey.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary) return;
+    final dpr = MediaQuery.maybeOf(context)?.devicePixelRatio ?? 1.0;
+    _glassBackdropController.captureFromBoundary(
+      boundary,
+      devicePixelRatio: dpr,
+    );
+  }
+
+  void _maybeScheduleBackdropForSize(Size size) {
+    if (_lastGlassBackdropSize == size) return;
+    _lastGlassBackdropSize = size;
+    _scheduleGlassBackdropCapture();
   }
 
   void _focusEditorIfVisible() {
@@ -2079,22 +2131,32 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
     final isDark = settings.effectiveDarkMode;
 
     final glassActive = settings.liquidGlassEnabled && !settings.liteMode;
-    Widget body = AnimatedContainer(
+    final background = AnimatedContainer(
       duration: motionDuration(context, AppMotion.normal),
       curve: AppMotion.silk,
       decoration: _buildBackgroundDecoration(),
-      child: Column(
-        children: [
-          RepaintBoundary(
-            child: _buildTitleBar(accentColor, isDark),
+    );
+    final content = Column(
+      children: [
+        RepaintBoundary(
+          child: _buildTitleBar(accentColor, isDark),
+        ),
+        Expanded(
+          child: RepaintBoundary(
+            child: _buildEditor(accentColor, isDark),
           ),
-          Expanded(
-            child: RepaintBoundary(
-              child: _buildEditor(accentColor, isDark),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
+    );
+    Widget body = Stack(
+      fit: StackFit.expand,
+      children: [
+        RepaintBoundary(
+          key: _glassBackdropKey,
+          child: background,
+        ),
+        content,
+      ],
     );
     // 仅在实际启用模糊玻璃时创建 BackdropGroup，避免非玻璃模式多一层渲染开销
     if (glassActive) {
@@ -2105,7 +2167,17 @@ class _NotePadHomeState extends State<NotePadHome> with WindowListener {
       bindings: _shortcutBindings,
       child: Focus(
         autofocus: true,
-        child: Scaffold(body: body),
+        child: Scaffold(
+          body: GlassBackdropScope(
+            controller: _glassBackdropController,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                _maybeScheduleBackdropForSize(constraints.biggest);
+                return body;
+              },
+            ),
+          ),
+        ),
       ),
     );
   }

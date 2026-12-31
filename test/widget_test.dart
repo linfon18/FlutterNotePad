@@ -607,7 +607,14 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
 
     expect(tester.takeException(), isNull);
-    expect(find.byType(BackdropFilter), findsWidgets);
+    final hasBlurFallback = find.byType(BackdropFilter).evaluate().isNotEmpty;
+    final hasShaderBackdrop =
+        find.byKey(const ValueKey('glassBackdropShader')).evaluate().isNotEmpty;
+    expect(
+      hasBlurFallback || hasShaderBackdrop,
+      isTrue,
+      reason: '启用液态玻璃后应使用折射着色器或模糊玻璃回退',
+    );
     expect(find.byType(TextField), findsOneWidget);
 
     await tester.enterText(find.byType(TextField), 'glass test');

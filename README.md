@@ -31,7 +31,7 @@
 - 🚀 **便携体积优化** - 移除未使用依赖与空资源；Android 启用 R8 压缩、资源裁剪、按 ABI 拆包与 Dart 混淆，安装包更小、启动更快
 - 🔧 **稳定性与性能深挖** - 设置高频写入合并、主题仅在相关设置变化时重建、高频设置 UI 即时响应、光标行列增量计算、JSON 高亮缓存、C# 跨行注释/逐字字符串高亮、启动背景图加载修复、Dart 类生成标识符与转义修复
 - ✨ **丝滑动画体系** - 德芙丝滑曲线、淡入缩放弹窗、按钮悬停微缩放、主题图标旋转过渡、搜索计数切换动画；轻量模式或系统「减少动效」时自动降级为瞬时切换
-- 🧊 **液态玻璃材质（可选，真实折射）** - 默认关闭；开启后在 Impeller 后端通过自定义 GLSL 着色器实时采样背景，做圆角 SDF 边缘透镜折射、RGB 色散与菲涅尔高光，并叠加半透明渐变、渐变镜面描边、内圈倒角高光、左上径向高光、斜向高光带、底部厚度暗角与鼠标移入流光；Skia/Web 后端自动回退模糊玻璃；支持 `BackdropGroup` 共享采样、滤镜缓存、平台自适应模糊半径、重绘隔离、轻量模式降级
+- 🧊 **液态玻璃材质（可选，Shader 真实折射）** - 默认关闭；开启后由自定义 GLSL 着色器在 GPU 上逐像素演算：圆角 SDF 边缘法线折射、RGB 色散、菲涅尔高光、边缘压暗与内沿提亮；Impeller 通过 `ImageFilter.shader` 直接采样实时背景，Skia（Windows/Linux/macOS）通过画布着色器采样背景快照同样运行真实折射，Web 自动回退模糊玻璃；叠加渐变镜面描边、内圈倒角高光、左上径向高光、斜向高光带、底部厚度暗角与鼠标流光；支持 `BackdropGroup` 共享采样、滤镜缓存、重绘隔离、轻量模式降级
 - 🌐 **Web 稳定性** - 照片背景在 Web 端自动回退为渐变并提示，避免不支持的本地文件访问；JSON 预览支持滚动查看长内容
 - 📚 **最近打开记录** - 保存最近 10 个文件，支持快速打开、移除单条或清空历史
 - 📈 **文档统计** - 行数、字符数、单词数、段落数与预计阅读时间
@@ -133,7 +133,14 @@ flutter build web --release        # Web
 - [shared_preferences](https://pub.dev/packages/shared_preferences) - 本地存储
 - [path_provider](https://pub.dev/packages/path_provider) - 历史版本本地存储目录
 
-### 最新版本 v1.0.8
+### 最新版本 v1.0.9
+
+- 跨平台 Shader 真液态玻璃：新增 `GlassBackdropController` / `GlassBackdropScope` 捕获背景快照，在 Skia 后端用 `CustomPaint` + `FragmentShader` 直接绘制同一折射着色器，Windows/Linux/macOS 也能获得真实圆角 SDF 透镜折射、RGB 色散与菲涅尔高光，不再只回退模糊
+- 背景层与内容层拆分：背景独立 `RepaintBoundary` 便于捕获快照；设置变化/窗口缩放/图片解码后自动重捕获并刷新折射
+- 着色器统一支持两种采样模式：Impeller 走 `BackdropFilter` 实时背景采样，Skia 走背景快照映射采样；折射生效时降低染色不透明度，让折射效果更明显
+- 轻量模式仍不加载着色器、不捕获背景、不启用模糊
+
+### v1.0.8
 
 - 真实液态玻璃：接入自定义 GLSL 着色器（`shaders/liquid_glass.frag`），通过 `BackdropFilter` + `ImageFilter.compose(shader, blur)` 在 GPU 上逐像素实时演算背景：圆角 SDF 边缘法线折射偏移、RGB 色散错位采样、菲涅尔边缘高光、边缘压暗与内沿提亮
 - 运行时自动检测 `ImageFilter.isShaderFilterSupported`：Impeller 后端（Android/iOS 等）启用真实折射，Skia/Web 后端自动回退到原有模糊 + 高光玻璃；轻量模式仍为无模糊渐变、不加载着色器
